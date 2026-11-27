@@ -33,7 +33,7 @@ function Stop-Audio {
     }
 }
 function Stamp {
-    $files = @(Get-ChildItem "$root\engine\*" -Include *.c,*.h) + @(Get-Item live.c,portaudio.h,portaudio.def)
+    $files = @(Get-ChildItem "$root\engine\*" -Include *.c,*.h) + @(Get-Item live.c,module.c,portaudio.h,portaudio.def)
     ($files | Sort-Object FullName | ForEach-Object { $_.Name + ':' + $_.LastWriteTimeUtc.Ticks + ':' + $_.Length }) -join ';'
 }
 $previous = ''

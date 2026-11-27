@@ -8,7 +8,12 @@
 #include "portaudio.h"
 #include "px_dsp.h"
 
-static px_engine engine;
+#ifdef PM_RELEASE_PLAYER
+static void (*process_block)(const float *, float *, int);
+static void (*initialize_engine)(void);
+#else
+#include "module.c"
+#endif
 static int inputs, outputs, channel;
 static volatile LONG bypass, glitches;
 static int callback(const void *input, void *output, unsigned long frames,
@@ -23,7 +28,11 @@ static int callback(const void *input, void *output, unsigned long frames,
     while (frames) {
         int n = frames > PX_MAX_BLOCK ? PX_MAX_BLOCK : (int)frames;
         for (int i = 0; i < n; ++i) dry[i] = src ? src[i * inputs + channel] : 0;
-        px_engine_process(&engine, dry, wet, n);
+#ifdef PM_RELEASE_PLAYER
+        process_block(dry, wet, n);
+#else
+        pm_process(dry, wet, n);
+#endif
         for (int i = 0; i < n; ++i) {
             float x = direct ? dry[i] : wet[i];
             x = isfinite(x) ? fmaxf(-1, fminf(1, x)) : 0;
@@ -84,16 +93,11 @@ static int run(int setup)
     outputs = d->maxOutputChannels >= 2 ? 2 : 1;
     PaStreamParameters in = {id, inputs, paFloat32, buffer / 44100.0, NULL};
     PaStreamParameters out = {id, outputs, paFloat32, buffer / 44100.0, NULL};
-    px_preset_t preset;
-    px_preset_factory(&preset, 0);
-    memset(preset.on, 0, sizeof preset.on);
-    preset.on[PX_B_PITCH] = 1;
-    preset.type[PX_B_PITCH] = PX_PIT_POLYOCT;
-    preset.p[PX_B_PITCH][0] = 70;
-    preset.p[PX_B_PITCH][1] = 25;
-    preset.p[PX_B_PITCH][2] = 80;
-    px_engine_init(&engine, 44100);
-    px_engine_set(&engine, &preset);
+#ifdef PM_RELEASE_PLAYER
+    initialize_engine();
+#else
+    pm_init();
+#endif
     PaStream *stream;
     PaError err = Pa_OpenStream(&stream, &in, &out, 44100, buffer, paNoFlag, callback, NULL);
     if (!err) {
@@ -133,16 +137,40 @@ static int run(int setup)
     return err != paNoError;
 }
 
+#ifdef PM_RELEASE_PLAYER
+int wmain(int argc, wchar_t **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
-    char path[MAX_PATH];
-    DWORD length = GetModuleFileNameA(NULL, path, sizeof path);
-    if (length && length < sizeof path && strrchr(path, '\\')) {
-        *strrchr(path, '\\') = 0; SetCurrentDirectoryA(path);
+    wchar_t path[32768];
+    DWORD length = GetModuleFileNameW(NULL, path, 32768);
+    if (length && length < 32768 && wcsrchr(path, L'\\')) {
+        *wcsrchr(path, L'\\') = 0; SetCurrentDirectoryW(path);
     }
+#ifdef PM_RELEASE_PLAYER
+    if (argc < 2) { puts("Open Pitchmaschine.exe to select an engine."); return 2; }
+    HMODULE module = LoadLibraryExW(argv[1], NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    int (*abi)(void) = module ? (int (*)(void))GetProcAddress(module, "pm_abi") : NULL;
+    if (!abi || abi() != 1) { puts("Incompatible engine ABI."); return 2; }
+    process_block = (void (*)(const float *, float *, int))GetProcAddress(module,"pm_process");
+    initialize_engine = (void (*)(void))GetProcAddress(module,"pm_init");
+    if (!process_block || !initialize_engine) return 2;
+    if (argc == 3 && !wcscmp(argv[2], L"--probe")) {
+        float input[64] = {0.1f}, output[64];
+        initialize_engine(); process_block(input, output, 64);
+        for (int i=0;i<64;i++) if (!isfinite(output[i])) return 2;
+        return 0;
+    }
+    freopen("CONIN$", "r", stdin);
+    freopen("CONOUT$", "w", stdout);
+    int setup = argc == 3 && !wcscmp(argv[2], L"--setup");
+#else
+    int setup = argc > 1 && !strcmp(argv[1], "--setup");
+#endif
     PaError err = Pa_Initialize();
     int failed = 1;
-    if (!err) { failed = run(argc > 1 && !strcmp(argv[1], "--setup")); Pa_Terminate(); }
+    if (!err) { failed = run(setup); Pa_Terminate(); }
     else puts(Pa_GetErrorText(err));
     if (failed) { puts("Press a key to close."); _getch(); }
     return failed;
