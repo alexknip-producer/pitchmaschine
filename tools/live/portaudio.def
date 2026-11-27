@@ -1,0 +1,14 @@
+LIBRARY portaudio-asio.dll
+EXPORTS
+Pa_CloseStream
+Pa_GetDeviceCount
+Pa_GetDeviceInfo
+Pa_GetErrorText
+Pa_GetHostApiInfo
+Pa_GetStreamInfo
+Pa_Initialize
+Pa_IsStreamActive
+Pa_OpenStream
+Pa_StartStream
+Pa_StopStream
+Pa_Terminate
