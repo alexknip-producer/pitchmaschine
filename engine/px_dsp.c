@@ -221,7 +221,7 @@ static void fq_block(const px_bq *f, px_fq *s, int32_t *b, int n)
     if (n & 1) fq_loop_c(b, n, c, &s->x1);              /* (the hand loop does 2 samples a turn) */
     else fq_loop(b, n, c, &s->x1);
 }
-static int32_t px_fqbuf[PX_OVERSAMPLE * PX_MAX_BLOCK] PX_POOL_TAIL(px_fqbuf);
+static int32_t px_fqbuf[PX_OVERSAMPLE * PX_MAX_BLOCK] PX_LO(px_fqbuf);
 static void fq_to(int32_t *q, const float *x, int n)
 {
     for (int k = 0; k < n; k++) {
@@ -354,10 +354,10 @@ static const tdef T_COMP[PX_CMP_COUNT] = {
 static const char *const PN_OCT[] = {"DRY", "SUB -1", "SUB -2", "UP +1", "TONE"};
 static const char *const PN_POLY[] = {"DRY", "OCT -1", "OCT +1"};
 static const char *const PN_WHAM[] = {"SHIFT", "MIX", "GLIDE"};
-static const char *const PN_HARM[] = {"INTERVAL", "MIX"};
+static const char *const PN_HARM[] = {"INTERVAL", "MIX", "SCALE", "KEY", "VOICE 2"};
 static const char *const PN_DET[] = {"CENTS", "MIX"};
 static const tdef T_PITCH[PX_PIT_COUNT] = {
-    {"OCTAVER", 5, PN_OCT}, {"POLY OCTAVE", 3, PN_POLY}, {"WHAMMY", 3, PN_WHAM}, {"HARMONIZER", 2, PN_HARM},
+    {"OCTAVER", 5, PN_OCT}, {"POLY OCTAVE", 3, PN_POLY}, {"WHAMMY", 3, PN_WHAM}, {"HARMONIZER", 5, PN_HARM},
     {"DETUNE", 2, PN_DET}};
 
 static const char *const PN_AWAH[] = {"SENS", "RESO", "RANGE", "DECAY"};
@@ -574,10 +574,43 @@ const char *px_param_name(int b, int t, int k)
 }
 
 /* value text for knobs where a number 0..100 says little (intervals, ms, bits...) */
-static const int8_t HARM_ST[10] = {-12, -7, -5, -4, -3, 3, 4, 5, 7, 12};
-static const char *const HARM_TXT[10] = {"-OCT", "-5TH", "-4TH", "-3RD", "-m3", "+m3", "+3RD", "+4TH", "+5TH", "+OCT"};
+enum { HARM_INTERVALS = 22 };
+static const int8_t HARM_ST[HARM_INTERVALS] = {
+    -12, -7, -5, -4, -3, 3, 4, 5, 7, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24
+};
+static const char *const HARM_TXT[HARM_INTERVALS] = {
+    "-OCT", "-5TH", "-4TH", "-3RD", "-m3", "+m3", "+3RD", "+4TH", "+5TH", "+OCT",
+    "+b9", "+9TH", "+b10", "+10TH", "+11TH", "+#11", "+12TH", "+b13", "+13TH", "+b14", "+14TH", "+2OCT"
+};
+static const char *const HARM_KEY[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const HARM_SCALE[] = {"FIXED", "MAJOR", "MINOR", "H.MIN", "DORIAN", "PHRYG", "LYDIAN", "MIXO", "LOCRIAN"};
+static const uint8_t HARM_DEGREES[][8] = {
+    {0, 2, 4, 5, 7, 9, 11, 12},   /* major */
+    {0, 2, 3, 5, 7, 8, 10, 12},   /* natural minor */
+    {0, 2, 3, 5, 7, 8, 11, 12},   /* harmonic minor */
+    {0, 2, 3, 5, 7, 9, 10, 12},
+    {0, 1, 3, 5, 7, 8, 10, 12},
+    {0, 2, 4, 6, 7, 9, 11, 12},
+    {0, 2, 4, 5, 7, 9, 10, 12},
+    {0, 1, 3, 5, 6, 8, 10, 12},
+};
+static const int8_t HARM_STEPS[HARM_INTERVALS] = {
+    -7, -4, -3, -2, -2, 2, 2, 3, 4, 7, 8, 8, 9, 9, 10, 10, 11, 12, 12, 13, 13, 14
+};
 static const char *const HEAD_TXT[7] = {"1", "2", "3", "1+2", "2+3", "1+3", "ALL"};
-static int harm_idx(int v) { int i = v * 10 / 101; return i < 0 ? 0 : (i > 9 ? 9 : i); }
+static int harm_choice(int v, int n) { return (v > 100 ? 100 : v) * n / 101; }
+static int harm_scale(int v) { return harm_choice(v, sizeof HARM_SCALE / sizeof HARM_SCALE[0]); }
+int px_harm_value_v43(int voice2, int v)
+{
+    const int n = HARM_INTERVALS + voice2, old = harm_choice(v, 10 + voice2);
+    return (old * 101 + n - 1) / n;
+}
+int px_harm_step(int k, int v, int step)
+{
+    static const uint8_t options[PX_NPAR] = {HARM_INTERVALS, 0, sizeof HARM_SCALE / sizeof HARM_SCALE[0], 12, HARM_INTERVALS + 1};
+    int n = options[k], choice = harm_choice(v, n) + step;
+    return n && choice >= 0 && choice < n ? (choice * 101 + n - 1) / n : v;
+}
 /* TIME (v35): 20..1000 ms in steps of 12.25 ms up to 80, then to 2 s in steps of 50 ms; REVERSE: 250..1000 ms */
 static float dly_ms(int t, int v)
 {
@@ -673,7 +706,16 @@ int px_param_text(int b, int t, int k, int v, char *buf)
         if (t == PX_AMP_NAM && k == 1) { float db = (x - 0.5f) * 24.0f; put_int(buf, (int)(db + (db >= 0 ? 0.5f : -0.5f)), 1); return 1; }
         break;
     case PX_B_PITCH:
-        if (t == PX_PIT_HARMONY && k == 0) { put_str(buf, HARM_TXT[harm_idx(v)]); return 1; }
+        if (t == PX_PIT_HARMONY) {
+            if (k == 0) { put_str(buf, HARM_TXT[harm_choice(v, HARM_INTERVALS)]); return 1; }
+            if (k == 2) { put_str(buf, HARM_SCALE[harm_scale(v)]); return 1; }
+            if (k == 3) { put_str(buf, HARM_KEY[harm_choice(v, 12)]); return 1; }
+            if (k == 4) {
+                int voice = harm_choice(v, HARM_INTERVALS + 1);
+                put_str(buf, voice ? HARM_TXT[voice - 1] : "OFF");
+                return 1;
+            }
+        }
         if (t == PX_PIT_WHAMMY && k == 0) { float st = (x - 0.5f) * 48.0f; put_int(buf, (int)(st + (st >= 0 ? 0.5f : -0.5f)), 1); return 1; }
         if (t == PX_PIT_DETUNE && k == 0) { put_int(buf, (int)(3.0f + x * 27.0f + 0.5f), 0); return 1; }
         break;
@@ -710,6 +752,12 @@ int px_param_text(int b, int t, int k, int v, char *buf)
 }
 
 /* ============================================================= presets ===== */
+void px_preset_set_type(px_preset_t *p, int blk, uint8_t type)
+{
+    if (blk == PX_B_PITCH && type == PX_PIT_HARMONY && p->type[blk] != type)
+        p->p[blk][2] = p->p[blk][3] = p->p[blk][4] = 0;
+    p->type[blk] = type;
+}
 static void blk(px_preset_t *p, int b, int on, int type, int a, int c, int d, int e, int f)
 {
     p->on[b] = (uint8_t)on; p->type[b] = (uint8_t)type;
@@ -929,12 +977,22 @@ static void rc_dyn(px_engine *e)
     }
 }
 
+static void harm_reset(px_engine *e)
+{
+    e->harm.sum = e->harm.lp = e->harm.period = e->harm.gain = 0.0f;
+    e->harm.phase = e->harm.head = e->harm.filled = e->harm.hop = e->harm.misses = e->harm.note = 0;
+    e->ps_off[0][0] = e->ps_off[0][1] = e->ps_off[1][0] = e->ps_off[1][1] = 0.0f;
+}
+
 static void rc_pitch(px_engine *e)
 {
     const px_preset_t *p = &e->cur;
     float sr = e->sr;
     const uint8_t *q = p->p[PX_B_PITCH];
     int t = p->type[PX_B_PITCH] % PX_PIT_COUNT;
+    int tracking = t == PX_PIT_HARMONY && harm_scale(q[2]);
+    if (tracking != e->harm.tracking) harm_reset(e);
+    e->harm.tracking = (uint8_t)tracking;
     e->ps_nv = 0; e->ps_glide = 1.0f;
     switch (t) {
     case PX_PIT_OCTAVER:                               /* analog: flip-flop divider (-1, -2) + rectifier (+1) */
@@ -960,9 +1018,17 @@ static void rc_pitch(px_engine *e)
         e->ps_glide = onepole_k(sr, 0.003f + f01(q[2]) * f01(q[2]) * 0.6f);
     } break;
     case PX_PIT_HARMONY: {
-        float r = expf((float)HARM_ST[harm_idx(q[0])] * 0.05776227f);
-        e->ps_nv = 1; e->ps_dry = 1.0f; e->ps_lvl[0] = f01(q[1]) * 1.1f;
-        e->ps_W[0] = r < 1.0f ? 1400.0f : 1100.0f; e->ps_inc[0] = (1.0f - r) / e->ps_W[0];
+        int second = harm_choice(q[4], HARM_INTERVALS + 1);
+        e->ps_nv = 1 + (second != 0);
+        e->ps_dry = 1.0f;
+        e->ps_lvl[0] = f01(q[1]) * (second ? 0.55f : 1.1f);
+        e->ps_lvl[1] = second ? e->ps_lvl[0] : 0.0f;
+        if (!tracking) for (int v = 0; v < e->ps_nv; v++) {
+            int interval = v ? second - 1 : harm_choice(q[0], HARM_INTERVALS);
+            float r = expf((float)HARM_ST[interval] * 0.05776227f);
+            e->ps_W[v] = r < 1.0f ? 1400.0f : 1100.0f;
+            e->ps_inc[v] = (1.0f - r) / e->ps_W[v];
+        }
     } break;
     default: {                                         /* doubler: +c and -c cents */
         float c = 3.0f + f01(q[0]) * 27.0f, m = f01(q[1]);
@@ -2084,6 +2150,7 @@ void px_engine_init(px_engine *e, float sr)
 static void wl_clear(px_engine *e);
 void px_engine_set(px_engine *e, const px_preset_t *p)
 {
+    if (e->harm.tracking) harm_reset(e);
     e->cur = *p;
     if (px_order_valid(p->order)) for (int i = 0; i < PX_NBLK; i++) e->ord[i] = p->order[i];
     else px_order_default(e->ord);
@@ -2158,6 +2225,7 @@ void px_engine_knobs(px_engine *e, const px_preset_t *p)
     for (int i = 0; i < GL_N; i++) was[i] = *GLP(e, i);
     const px_preset_t old = e->cur;
     e->cur = *p;
+    if (e->harm.tracking && p->on[PX_B_PITCH] && !e->run.on[PX_B_PITCH]) harm_reset(e);
     px_may_load = 0;                                   /* (nothing read from the flash here: see px_engine_change) */
     if (px_order_valid(p->order)) for (int i = 0; i < PX_NBLK; i++) e->ord[i] = p->order[i];
     for (int b = 0; b < PX_NBLK; b++) {
@@ -2634,6 +2702,138 @@ PX_INL static inline float ps_voice_al(float *buf, int w, float *ph, float *off,
     float pb = (float)w - (db + off[1]); if (pb < 0.0f) pb += (float)PX_PS_N;
     float s = lfo_sin(a * 0.5f), g = s * s;
     return rd_frac(buf, PX_PS_N - 1, pa) * g + rd_frac(buf, PX_PS_N - 1, pb) * (1.0f - g);
+}
+
+/* YIN's cumulative mean normalised difference on an 8:1 decimated signal. One short, bounded search per hop. */
+enum { HARM_DEC = 8, HARM_HOP = 48, HARM_WINDOW = 32, HARM_SHIFT_WINDOW = 1100 };
+static __attribute__((noinline)) float harm_period(const float *end, int min_lag, int max_lag)
+{
+    const float *x = end - HARM_WINDOW;
+    float energy = 0.0f;
+    for (int i = 0; i < HARM_WINDOW; i++) energy += x[i] * x[i];
+    if (energy < HARM_WINDOW * 1e-6f) return 0.0f;
+
+    float sum = 1e-12f, left = 1.0f, mid = 1.0f, left_diff = 0.0f, mid_diff = 0.0f;
+    for (int lag = 1; lag <= max_lag; lag++) {
+        const float *y = x - lag;
+        float diff = 0.0f;
+        for (int i = 0; i < HARM_WINDOW; i += 4) {
+            float a = x[i] - y[i], b = x[i + 1] - y[i + 1];
+            float c = x[i + 2] - y[i + 2], d = x[i + 3] - y[i + 3];
+            diff += a * a + b * b + c * c + d * d;
+        }
+        sum += diff;
+        float right = diff * (float)lag / sum;
+        if (lag > min_lag && mid < 0.20f && mid <= left && mid < right) {
+            /* The normalisation picks the period. Fit the raw differences to avoid bias at short lags. */
+            float curve = left_diff + diff - 2.0f * mid_diff;
+            float fraction = curve > 0.0f ? 0.5f * (left_diff - diff) / curve : 0.0f;
+            if (fraction > 0.5f) fraction = 0.5f;
+            if (fraction < -0.5f) fraction = -0.5f;
+            return (float)(lag - 1) + fraction;
+        }
+        left = mid;
+        mid = right;
+        left_diff = mid_diff;
+        mid_diff = diff;
+    }
+    return 0.0f;
+}
+
+static __attribute__((noinline)) void harm_update(px_engine *e, float period, const uint8_t *scale, int key,
+                                                  int first, int second)
+{
+    if (period <= 0.0f) {
+        if (e->harm.misses < 3) e->harm.misses++;
+        if (e->harm.misses == 3) e->harm.note = 0;
+        return;
+    }
+    e->harm.period = period * HARM_DEC;
+    e->harm.misses = 0;
+    float pitch = 69.0f + logf(e->sr / (e->harm.period * 440.0f)) * 17.31234f;
+    int note = (int)(pitch + 0.5f);
+    if (e->harm.note && px_abs(pitch - (float)e->harm.note) < 0.62f) note = e->harm.note;
+    e->harm.note = (uint8_t)note;
+
+    int pc = (note + 12 - key) % 12, degree = 0;
+    while (scale[degree + 1] <= pc) degree++;
+    if (scale[degree + 1] - pc < pc - scale[degree]) degree++;
+    for (int v = 0; v < e->ps_nv; v++) {
+        int target = degree + HARM_STEPS[v ? second : first] + 7;
+        int shift = scale[target % 7] + (target / 7 - 1) * 12 - pc;
+        e->ps_inc[v] = (1.0f - expf((float)shift * 0.05776227f)) * (1.0f / HARM_SHIFT_WINDOW);
+    }
+}
+
+/* At a tap reset, offset its delay by less than one period to match the other tap's phase.
+ * The largest tracked period plus the shift window fits the existing pitch buffer. */
+static inline float harm_align(float ref, float delay, float period)
+{
+    float diff = ref - delay;
+    float off = diff - (float)(int)(diff / period) * period;
+    return off < 0.0f ? off + period : off;
+}
+
+static float harm_voice(px_engine *e, int v, int w)
+{
+    float a0 = e->ps_ph[v], inc = e->ps_inc[v], a = wrap1(a0 + inc);
+    float b = a + 0.5f; if (b >= 1.0f) b -= 1.0f;
+    float da = 3.0f + a * HARM_SHIFT_WINDOW, db = 3.0f + b * HARM_SHIFT_WINDOW;
+    float *off = e->ps_off[v];
+    e->ps_ph[v] = a;
+    if (inc > 0.0f ? a < a0 : a > a0) off[0] = harm_align(db + off[1], da, e->harm.period);
+    if (inc > 0.0f ? a0 < 0.5f && a >= 0.5f : a0 >= 0.5f && a < 0.5f)
+        off[1] = harm_align(da + off[0], db, e->harm.period);
+    float pa = (float)w - (da + off[0]); if (pa < 0.0f) pa += PX_PS_N;
+    float pb = (float)w - (db + off[1]); if (pb < 0.0f) pb += PX_PS_N;
+    float s = lfo_sin(a * 0.5f), g = s * s;
+    return rd_frac(e->ps_buf, PX_PS_N - 1, pa) * g + rd_frac(e->ps_buf, PX_PS_N - 1, pb) * (1.0f - g);
+}
+
+static __attribute__((noinline)) void harm_run(px_engine *e, float *xb, int n, float strim)
+{
+    const uint8_t *q = e->cur.p[PX_B_PITCH], *scale = HARM_DEGREES[harm_scale(q[2]) - 1];
+    const int key = harm_choice(q[3], 12), first = harm_choice(q[0], HARM_INTERVALS), second = harm_choice(q[4], HARM_INTERVALS + 1) - 1;
+    const int min_lag = (int)(e->sr / (HARM_DEC * 1400.0f));
+    int max_lag = (int)(e->sr / (HARM_DEC * 65.0f)) + 2;
+    if (max_lag > PX_HARM_HISTORY - HARM_WINDOW) max_lag = PX_HARM_HISTORY - HARM_WINDOW;
+
+    int w = e->ps_w;
+    float gain = e->harm.gain, sum = e->harm.sum;
+    unsigned phase = e->harm.phase;
+    for (int k = 0; k < n; k++) {
+        float x = xb[k];
+        e->ps_buf[w] = x;
+        sum += x;
+        if (++phase == HARM_DEC) {
+            unsigned h = e->harm.head;
+            e->harm.lp += 0.65f * (sum * (1.0f / HARM_DEC) - e->harm.lp);
+            e->harm.history[h] = e->harm.history[h + PX_HARM_HISTORY] = e->harm.lp;
+            e->harm.head = (uint8_t)((h + 1u) & (PX_HARM_HISTORY - 1u));
+            if (e->harm.filled < PX_HARM_HISTORY) e->harm.filled++;
+            if (++e->harm.hop >= HARM_HOP && e->harm.filled >= HARM_WINDOW + max_lag) {
+                const float *end = e->harm.history + PX_HARM_HISTORY + e->harm.head;
+                harm_update(e, harm_period(end, min_lag, max_lag), scale, key, first, second);
+                e->harm.hop = 0;
+            }
+            phase = 0;
+            sum = 0.0f;
+        }
+        float target = e->harm.note ? 1.0f : 0.0f;
+        gain += (target - gain) * 0.008f;
+        if (gain > 1e-4f) {
+            float wet = harm_voice(e, 0, w) * e->ps_lvl[0];
+            if (e->ps_lvl[1] > 0.0f) wet += harm_voice(e, 1, w) * e->ps_lvl[1];
+            x += gain * wet;
+        } else if (!e->harm.note) gain = 0.0f;
+        xb[k] = x * strim;
+        w = (w + 1) & (PX_PS_N - 1);
+    }
+    e->ps_w = w;
+    e->harm.gain = gain;
+    e->harm.sum = sum;
+    e->harm.phase = (uint8_t)phase;
+    e->dn = ((n - 1) & 1) ? 1e-15f : -1e-15f;
 }
 
 
@@ -3547,6 +3747,14 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
             os_down(e->os_a, ub, xb, n, PX_OVERSAMPLE);
         }
         /* v40.4: the blocks that run over the block pass by pass (above); the others sample by sample, below */
+        if (sblk == PX_B_PITCH && p->on[PX_B_PITCH] && e->harm.tracking) {
+            if (e->ps_lvl[0] > 0.0f || e->ps_lvl[1] > 0.0f) harm_run(e, xb, n, strim);
+            else {
+                if (e->harm.filled || e->harm.phase) harm_reset(e);
+                for (int k = 0; k < n; k++) xb[k] *= strim;
+            }
+            goto faded;
+        }
 #if PX_RUNS
         if (sblk == PX_B_SYN && (syn_t == PX_SYN_ORGAN || syn_t == PX_SYN_CHURCH)) {
             syn_organ_run(e, syn_t == PX_SYN_ORGAN, xb, n, strim);

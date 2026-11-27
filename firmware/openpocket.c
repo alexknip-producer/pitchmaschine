@@ -25,6 +25,7 @@
 #include "fm1_cpu1.h"
 #endif
 #include "font8x8.h"
+#include "px_brand.h"
 #include "libc.c"           /* memset / memcpy / memcmp (felucca-bsp, MPL-2.0): also used by the JieLi I2S driver */
 
 /* ---- GPIO port B/C (base 0x50000 + port*0x40 ; OUT +0x00, DIR +0x08 ; DIR 0=output) ---- */
@@ -308,7 +309,7 @@ static void fm1_fault(const fm1_crash_t *c)
 #define PH_DIR  (*(volatile uint32_t *)0x501C8u)
 #define ENC_MASK 0x3u      /* PC0=A, PC1=B */
 #ifndef OP_VERSION_NUM                  /* a test channel build (firmware/build.sh, OP_CHANNEL) sets its own number and tag */
-#define OP_VERSION_NUM "42"
+#define OP_VERSION_NUM "44"
 #endif
 #ifndef OP_TAG
 #define OP_TAG ""
@@ -675,7 +676,7 @@ static void app_main(void)
     lcd_init();
     /* boot screen with the version: shows which image is running */
     lcd_rect(0,0,240,240,UI_BG);
-    ft_box(0, 98, 240, "OPENPOCKET", &FT_MD, UI_ACC, UI_BG, 1);
+    ft_box(0, 98, 240, PX_BRAND, &FT_MD, UI_ACC, UI_BG, 1);
 #if OP_BLE_TEST
     ft_box(0, 126, 240, OP_VERSION " BLE TEST", &FT_SM, UI_DIM, UI_BG, 1);
 #else
@@ -734,7 +735,7 @@ static void app_main(void)
             ft_box(0, 212, 240, "PHOTO THIS FOR A BUG REPORT", &FT_SM, UI_ACC, UI_BG, 1);
             for (int i = 0; i < 120; i++) { fm1_wdt_feed(); fm1_delay_ms(100); }   /* 12 s */
             lcd_rect(0, 0, 240, 240, UI_BG);
-            ft_box(0, 98, 240, "OPENPOCKET", &FT_MD, UI_ACC, UI_BG, 1);
+            ft_box(0, 98, 240, PX_BRAND, &FT_MD, UI_ACC, UI_BG, 1);
             ft_box(0, 126, 240, OP_VERSION " SAFE MODE", &FT_SM, UI_DIM, UI_BG, 1);
         }
 #if OP_BLE_TEST

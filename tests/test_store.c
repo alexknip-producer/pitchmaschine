@@ -264,6 +264,33 @@ int main(void)
             CHECK(bad == 0 && olds > 0 && news > 0, "settings: a power cut during a settings save leaves the old or the new, never a broken store");
         }
     }
+    /* Older stores used only the first two HARMONIZER settings. */
+    {
+        px_preset_t q;
+        px_preset_factory(&q, 6);
+        px_preset_set_type(&q, PX_B_PITCH, PX_PIT_HARMONY);
+        uint8_t *p = q.p[PX_B_PITCH];
+        p[0] = 65; p[1] = 72; p[2] = 16; p[3] = 20; p[4] = 85;
+        CHECK(st_save(6, &q) == 0, "harmonizer: save a tracked preset with two voices");
+        reboot();
+        st_get(6, &q);
+        CHECK(p[2] == 16 && p[3] == 20 && p[4] == 85, "harmonizer: new settings survive a power cycle");
+
+        st_hdr_t h;
+        memcpy(&h, nor + st_cur, sizeof h);
+        h.pad[2] = 1;
+        memcpy(nor + st_cur, &h, sizeof h);
+        reboot();
+        st_get(6, &q);
+        CHECK(p[0] == px_harm_value_v43(0, 65) && p[4] == px_harm_value_v43(1, 85) &&
+              p[2] == 16 && p[3] == 20, "harmonizer: v43 preset keeps both intervals and its key");
+
+        h.pad[2] = 0;
+        memcpy(nor + st_cur, &h, sizeof h);
+        reboot();
+        st_get(6, &q);
+        CHECK(p[0] == px_harm_value_v43(0, 65) && p[1] == 72 && !p[2] && !p[3] && !p[4], "harmonizer: legacy presets keep the fixed interval and level");
+    }
     /* v42: the USB AUDIO setting rides in the header too (its second spare byte) */
     {
         px_preset_t q;

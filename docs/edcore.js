@@ -6,6 +6,8 @@ export const $ = (id) => document.getElementById(id);
 export const pad2 = (n) => String(n).padStart(2, "0");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const slotName = (slot) => pad2(slot + 1);
+export const firmwareName = ({ identity, version }) =>
+  `${Number(identity.split("_").at(-1)) >= 943 ? "pitschmaschine" : "OpenPocket"} ${version}`;
 
 // conn: idle | unsupported | denied | searching | notfound | loading | ready | lost
 export const app = {

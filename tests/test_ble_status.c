@@ -95,7 +95,7 @@ int main(void)
       if (strncmp(w, "ADV i0 e2 ", 10)) { printf("FAIL: the numbers are not first on screen: \"%s\"\n", w); bad++; } }
     /* the advertisement against the Core Specification (ble_adv.h) */
     { static const uint8_t uuid_le[16] = { 0x00,0xC7,0xC4,0x4E,0xE3,0x6C,0x51,0xA7,0x33,0x4B,0xE8,0xED,0x5A,0x0E,0xB8,0x03 };
-      static const char name[] = "OpenPocket";
+      static const char name[] = "pitschmaschine";
       unsigned n, i; int flags = 0, uuid = 0;
       for (n = 0; n < sizeof ble_adv_data; ) {                       /* length-type-value structures, no padding, no overrun */
           unsigned l = ble_adv_data[n];
@@ -106,8 +106,8 @@ int main(void)
       }
       if (sizeof ble_adv_data > 31) { puts("FAIL: advertising data over 31 bytes"); bad++; }
       if (!flags || !uuid) { puts("FAIL: flags or the BLE-MIDI UUID missing from the advertising data"); bad++; }
-      if (sizeof ble_scan_rsp > 31 || ble_scan_rsp[0] != sizeof ble_scan_rsp - 1u || ble_scan_rsp[1] != 0x09 ||
-          ble_scan_rsp[0] != 1u + strlen(name) || memcmp(ble_scan_rsp + 2, name, strlen(name))) { puts("FAIL: scan response is not the complete local name"); bad++; }
+      if (sizeof ble_scan_rsp > 31 || ble_scan_rsp.length != sizeof ble_scan_rsp - 1u || ble_scan_rsp.type != 0x09 ||
+          BLE_NAME_LEN != strlen(name) || memcmp(ble_scan_rsp.name, name, strlen(name))) { puts("FAIL: scan response is not the complete local name"); bad++; }
       for (i = 0, n = 0; i < 6; i++) n |= ble_adv_mac[i];
       if (!n || (ble_adv_mac[5] & 1u)) { puts("FAIL: address is zero or a group address"); bad++; }
       if (BLE_ADV_IND != 0 || BLE_ADV_INTERVAL < 0x00A0 || BLE_ADV_INTERVAL > 0x4000 || BLE_ADV_CHMAP != 7 || BLE_ADV_FILTER != 0) {

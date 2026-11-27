@@ -8,7 +8,7 @@
 
 // The publishable key of OpenPocket's TONE3000 app (www.tone3000.com/settings): public by design (browser code).
 export const T3K_CLIENT_ID = "t3k_pub_OvUHfN4NJJMeMM-5d8Px1XDFBMcTYJ_0";
-const cid = () => globalThis.__t3kClientId || T3K_CLIENT_ID;   // (the page test sets its own)
+const cid = () => globalThis.__t3kClientId ?? document.querySelector('meta[name="t3k-client-id"]')?.content ?? T3K_CLIENT_ID;
 const API = "https://www.tone3000.com/api/v1";
 const REDIRECT = new URL("t3k.html", location.href).href.replace(/[?#].*$/, "");
 

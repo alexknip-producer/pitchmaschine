@@ -38,6 +38,8 @@ mkdir -p build
 CC="${CC:-cc}"
 echo "== engine"
 $CC -O2 -Iengine tests/engine/sweep2.c engine/px_dsp.c firmware/px_math.c -lm -o build/sweep && build/sweep | tail -1
+$CC -O2 -Iengine tests/engine/harmony_test.c engine/px_dsp.c firmware/px_math.c -lm -o build/harmony_test
+build/harmony_test
 $CC -O2 -Iengine tests/engine/long.c engine/px_dsp.c firmware/px_math.c -lm -o build/long && build/long | tail -1
 $CC -O2 -Iengine tests/engine/pipe_test.c engine/px_dsp.c firmware/px_math.c -lm -o build/pipe_test && build/pipe_test | tail -1
 # v40.2: the network split between the cores by layers, against one core and through the pipeline

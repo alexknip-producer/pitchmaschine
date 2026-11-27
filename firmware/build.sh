@@ -35,17 +35,18 @@ CPU1OBJ=""
 if grep -q "^#define DSP_CPU1 1" "$HERE/openpocket.c"; then
   $CC -c "$BSP/chip/fm1_cpu1.S" -o "$O/cpu1.o"; CPU1OBJ="$O/cpu1.o"
 fi
-# A test channel build (OP_CHANNEL=midi-test): its own version number (OP_TEST_VERSION, default 37) and a boot-screen tag, its
+# A test channel build (OP_CHANNEL=midi-test): its own version override and a boot-screen tag, its
 # own files (firmware/openpocket-midi-test.bin, docs/firmware/midi-test/). The release files are not touched.
 CHAN="${OP_CHANNEL:-}"
+VER=$(sed -n 's/^#define OP_VERSION_NUM "\([0-9]*\)".*/\1/p' "$HERE/openpocket.c")
 : > "$O/channel.h"
 if [ -n "$CHAN" ]; then
   case "$CHAN" in *[!a-z0-9-]*|"") echo "ERROR: OP_CHANNEL must be lowercase letters, digits and -"; exit 1;; esac
-  TESTVER="${OP_TEST_VERSION:-42}"
-  printf '#define OP_VERSION_NUM "%s"\n#define OP_TAG " %s"\n' "$TESTVER" "$(echo "$CHAN" | tr a-z- A-Z' ')" > "$O/channel.h"
+  VER="${OP_TEST_VERSION:-$VER}"
+  printf '#define OP_VERSION_NUM "%s"\n#define OP_TAG " %s"\n' "$VER" "$(echo "$CHAN" | tr a-z- A-Z' ')" > "$O/channel.h"
   APP="$HERE/openpocket-$CHAN.bin"; PKG="$HERE/../docs/firmware/$CHAN"
   rm -f "$APP"
-  echo "Test channel: $CHAN, version $TESTVER -> $APP, $PKG"
+  echo "Test channel: $CHAN, version $VER -> $APP, $PKG"
 fi
 # AC791N hardware FPU (same options as the JieLi SDK for the WL82) + DSP engine at 44.1 kHz
 FP="-mcpu=r3 -mfprev1"
@@ -81,7 +82,7 @@ RAM_DSP="px_engine_process px_engine_part px_wet_run px_wet_swap dly_block rv_bl
   px_nam_lp_b px_nam_lp_queued px_nam_lp_split px_nam_lp_split_now pxn_lp_a pxn_lp_b pxn_lp_queued pxn_lp_split
   pxn_lp_split_now pxn_frame_ticks px_nam_lp_handed px_nam_lp_before pxn_lp_handed pxn_lp_before
   px_nam_lp_split_used px_nam_lp_force pxn_lp_split_used pxn_lp_force px_nam_lp_gave_up pxn_lp_gave_up
-  ps_voice_run syn_organ_run pitch_run cab_detail_run gate_run comp_run bq_chain"
+  ps_voice_run syn_organ_run pitch_run harm_run harm_voice harm_period cab_detail_run gate_run comp_run bq_chain"
 # v40.2: the layer split's path (pxn_lp_*, lp_job, dsp_lp_run) in RAM; out of it, to make the room: the frame split's serving
 # (now the fallback when the layer split cannot run), the vector unit's paths (never chosen: slower) and the C versions
 # of the hand routines (used only if a hand one fails its start-up check: the network is then too slow anyway)
@@ -143,8 +144,6 @@ for ln in sys.stdin:
 python3 "$HERE/../tools/mkloader.py" "$L/loader.bin" "$L/ota.bin"
 
 # ---- update packages for the web installer -> docs/firmware/ (PocketX_9NN.fwsc, BlackBox_9NN.fwsc, manifest.json) ----
-VER=$(sed -n 's/^#define OP_VERSION_NUM "\([0-9]*\)".*/\1/p' "$HERE/openpocket.c")
-[ -n "$CHAN" ] && VER="$TESTVER"
 mkdir -p "$PKG"
 python3 "$HERE/../tools/pxpkg.py" "$APP" "$L/ota.bin" "$PKG" --version "$VER" \
     --sdk-files "$HERE/sdk/packager"

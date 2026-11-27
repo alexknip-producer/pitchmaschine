@@ -403,7 +403,7 @@ function toneDetail() {
 function renderT3k() {
   const el = $("t3k");
   el.textContent = "";
-  if (!has("nam")) { el.hidden = true; return; }
+  if (!has("nam") || !t3kReady()) { el.hidden = true; return; }
   el.hidden = false;
   if (!t3kSignedIn()) {
     fill(el,

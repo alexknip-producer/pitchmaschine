@@ -16,6 +16,7 @@
  * 44.1 kHz. With the setting off the USB device is the same as before, byte for byte (tests/test_usb_audio.c).
  */
 #pragma once
+#include "px_brand.h"
 
 #define FELUCCA_OTA 1
 #define FELUCCA_CDC 0
@@ -30,8 +31,8 @@ static uint32_t uad_lo = 52u, uad_hi = 108u, uad_prime = 80u, uad_tgt = 208u;
 #define UO_TGT uad_tgt
 #endif
 #endif
-#define FELUCCA_USB_PRODUCT "OpenPocket"
-#define FELUCCA_USB_MANUFACTURER "OpenPocket"
+#define FELUCCA_USB_PRODUCT PX_BRAND
+#define FELUCCA_USB_MANUFACTURER PX_BRAND
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 /* the app may only write the OTA staging area (its loader + update record), the preset store (px_store.h) and,
  * v37, the NAM user models (px_models.h) */

@@ -14,16 +14,51 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const MODELS = ["PocketX", "BlackBox"];
 export const IS_OTA = (id) => /^ota-/i.test(id.model);
-export const OUR_LOADER = (id) => /^ota-OpenPocket_9\d\d$/i.test(id.text);
+export const OUR_LOADER = (id) => /^ota-(?:pitschmaschine|OpenPocket)_9\d\d$/i.test(id.text);
 export const IS_OPENPOCKET = (id) => MODELS.includes(id.model) && id.version >= 900;
 export const IS_OFFICIAL = (id) => MODELS.includes(id.model) && id.version < 900;
-// the MIDI ports the page may probe: OpenPocket and its loader, and the names the official firmware's USB device gets
-// (its descriptors say "USB Composite Device" / "USB-Midi" / "Jieli Technology"; the system may add its own words)
-export const PORT_RE = /openpocket|pocket|blackbox|black.?box|ota|usb.?midi|composite|jieli|sinco|m-?vave|donner/i;
+// M-VAVE's BlackBox firmware V22 (2026-11-12) and later put the app area at 0x6000, behind a boot loader that runs to
+// 0x5CA0; OpenPocket's update loader writes from 0x4000, so installing over them would overwrite that boot loader and
+// the pedal would no longer start (isod89/openpocket#31, #33). Refused before anything is sent; the loader itself also
+// checks the pedal's own flash head (loader/ldr_core.c 1b) and refuses it, whatever the pedal says it runs
+export const NEW_LAYOUT = (id) => id.model === "BlackBox" && IS_OFFICIAL(id) && id.version >= 22;
+// Prefer the known USB labels, then try other paired ports with the read-only identity query.
+export const PORT_RE = /pitschmaschine|openpocket|pocket|blackbox|black.?box|ota|usb.?midi|composite|jieli|sinco|m-?vave|donner/i;
+
+function portKey(name) {
+  const label = (name || "").trim().toLowerCase();
+  const windows = /^midi(?:in|out)(\d*)\s*\((.+)\)$/.exec(label);
+  if (windows) return windows[2] + (windows[1] ? " " + windows[1] : "");
+  return label.replace(/(?:\s+|[-:])(?:midi\s+)?(?:input|output|in|out)(?=\s*\d*$)/, "").trim();
+}
+
+export function portPairs(access) {
+  const inputs = [...access.inputs.values()].filter(p => p.state !== "disconnected");
+  const outputs = [...access.outputs.values()].filter(p => p.state !== "disconnected");
+  const pairs = [];
+  for (const input of inputs) {
+    const key = portKey(input.name);
+    const soloOutput = outputs.length === 1 && (inputs.length === 1 || PORT_RE.test(input.name || ""));
+    for (const output of outputs) {
+      if (!soloOutput && (!key || key !== portKey(output.name))) continue;
+      const known = PORT_RE.test(`${input.name} ${output.name} ${input.manufacturer} ${output.manufacturer}`);
+      const sameMaker = input.manufacturer && input.manufacturer === output.manufacturer;
+      const score = (known ? 4 : 0) + (input.name === output.name ? 2 : 0) + (sameMaker ? 1 : 0);
+      pairs.push({ input, output, known, score });
+    }
+  }
+  return pairs.sort((a, b) => b.score - a.score);
+}
 
 // errors carry a code the page translates: notfound, model, stopped, noloader, lost, noreturn, mismatch, badreq,
-// foreign (detail: the loader's identity)
+// foreign (detail: the loader's identity), layout (the pedal's flash layout is M-VAVE V22's or later: nothing written;
+// detail: the pedal's identity, or the loader's reason)
 function fail(code, msg, detail = "") { const e = new Error(msg); e.code = code; e.detail = detail; return e; }
+// the update loader's refusal of the pedal's flash head (loader/ldr_core.c ldr_head_ok): nothing written, the pedal restarts
+// on its own firmware
+const HEAD_WHY = ["", "head unreadable", "head unreadable", "app area not at 0x4000", "boot loader past 0x4000", "no app area"];
+const refused = (why) => fail("layout", `the update loader refused this pedal's flash layout (${HEAD_WHY[why] || why}): nothing was written`,
+  HEAD_WHY[why] || String(why));
 
 export function pack7(data) {
   const out = []; let acc = 0, nb = 0;
@@ -99,18 +134,19 @@ class Link {
   close() { this.input.onmidimessage = null; }
 }
 
-async function handshake(link, tries = 3) {
+async function handshake(link, tries, report) {
   link.drain();
   for (let t = 0; t < tries; t++) {
-    if (!link.send(HS_QUERY)) return null;
+    if (!link.send(HS_QUERY)) { report?.("send"); return null; }
     const end = Date.now() + 1000;
     while (Date.now() < end) {
       const p = await link.read(end - Date.now());
       if (!p) break;
       const id = parseIdentity(p);
-      if (id) return id;
+      if (id) { report?.("identity", id); return id; }
     }
   }
+  report?.("timeout");
   return null;
 }
 
@@ -125,17 +161,13 @@ export class Updater {
     this.t = { ...TIMING, ...timing };
   }
 
-  // the first in/out pair (same port name) that answers the handshake and passes filter
-  async find(filter) {
-    const outs = [...this.access.outputs.values()];
-    for (const input of this.access.inputs.values()) {
-      if (input.state === "disconnected") continue;
-      if (!PORT_RE.test(input.name || "")) continue;
-      const output = outs.find((o) => o.name === input.name) || (outs.length === 1 ? outs[0] : null);
-      if (!output) continue;
-      try { await input.open(); await output.open(); } catch (_) { continue; }
+  // The identity reply is required even when the operating system reports only one pair.
+  async find(filter, onProbe) {
+    for (const { input, output, known } of portPairs(this.access)) {
+      const report = onProbe && ((result, id) => onProbe({ input, output, result, id }));
+      try { await input.open(); await output.open(); } catch (_) { report?.("open"); continue; }
       const link = new Link(input, output);
-      const id = await handshake(link, 2);
+      const id = await handshake(link, known ? 2 : 1, report);
       if (id && (!filter || filter(id))) return { link, id, name: input.name };
       link.close();
     }
@@ -143,8 +175,8 @@ export class Updater {
   }
 
   // what is connected, for the status line: { id, name } or null (the link closed)
-  async identify() {
-    const dev = await this.find((id) => MODELS.includes(id.model) || IS_OTA(id));
+  async identify(onProbe) {
+    const dev = await this.find((id) => MODELS.includes(id.model) || IS_OTA(id), onProbe);
     if (!dev) return null;
     dev.link.close();
     return { id: dev.id, name: dev.name };
@@ -182,6 +214,10 @@ export class Updater {
         link.send(response(r.addr, [...new TextEncoder().encode("success"), 0]));
         if (r.addr === finishAddr) return { served, finished: true };
         continue;
+      }
+      if (r.addr >>> 24 === 0xF1) {                    // the loader refused the pedal's flash head (ldr_core.c 1b): nothing written
+        link.send(response(r.addr, [...new TextEncoder().encode("refused"), 0]));
+        return { served, finished: false, refused: r.addr & 0xFFFFFF };
       }
       if (r.len > MAXDATA || r.addr + r.len > image.length) throw fail("badreq", `bad request ${r.addr.toString(16)}+${r.len}`);
       if (this.t.perRequest) await sleep(this.t.perRequest);
@@ -242,6 +278,10 @@ export class Updater {
   }
 
   async installOn(dev, image, product, step) {
+    if (NEW_LAYOUT(dev.id) && parseInt(product.split("_")[1], 10) >= 900) {
+      dev.link.close();
+      throw fail("layout", `the pedal runs ${dev.id.text}: M-VAVE V22 or later, a flash layout OpenPocket cannot write yet`, dev.id.text);
+    }
     step("start", dev.id.text);
     dev.link.send(UPGRADE);
     await sleep(this.t.afterUpgrade);
@@ -251,9 +291,10 @@ export class Updater {
       throw fail(s1.lost ? "lost" : "stopped", `the pedal ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests: nothing was written`);
     step("loader");
     await sleep(this.t.afterStep1);
-    const ota = await this.waitFor(IS_OTA, this.t.loaderWait);
+    const ota = await this.waitFor(/_9\d\d$/.test(product) ? OUR_LOADER : IS_OTA, this.t.loaderWait);
     if (!ota) throw fail("noloader", "the update loader did not appear");
     const s2 = await this.write(ota, image, step);
+    if (s2.refused) throw refused(s2.refused);
     if (!s2.finished)
       throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests`);
     return this.comeBack(product, step);
@@ -289,6 +330,7 @@ export class Updater {
     }
     const step = onStep || (() => {});
     const s = await this.write(ota, image, step);
+    if (s.refused) throw refused(s.refused);
     if (!s.finished) throw fail(s.lost ? "lost" : "stopped", `the loader stopped after ${s.served} requests`);
     await this.comeBack(product, step);
     return true;

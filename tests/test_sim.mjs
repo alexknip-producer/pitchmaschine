@@ -252,7 +252,7 @@ execFileSync("python3", [join(ROOT, "tests", "fixtures.py"), TMP], { stdio: "ign
 await sim.close();
 sim = await startSim({ port: 0, update: join(TMP, "flash_old.bin") });
 info = await get("/api/info");
-ok(info.kind === "update" && info.port === "OpenPocket" && info.log.some((l) => /PocketX_923/.test(l)), "--update: devsim runs the update code on the flash image (OpenPocket 923)");
+ok(info.kind === "update" && info.port === "pitschmaschine" && info.log.some((l) => /PocketX_923/.test(l)), "--update: devsim runs the update code on the flash image (PocketX_923)");
 ok((await fetch(sim.url + "/api/state")).status === 409, "--update: no screen or controls");
 shim = await openShim(sim.url);
 access = await shim.navigator.requestMIDIAccess({ sysex: true });

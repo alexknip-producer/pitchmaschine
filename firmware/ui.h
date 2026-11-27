@@ -505,7 +505,7 @@ static void ui_knob(int dd, int fast)
     } else if (ui_mode == M_EDIT) {
         if (ui_item == 0u) {
             int nt = px_ntypes((int)ui_blk);
-            PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + dd) % nt);
+            px_preset_set_type(&PRESET, (int)ui_blk, (uint8_t)((PRESET.type[ui_blk] + nt + dd) % nt));
         } else if (ui_item >= 2u) {
             int k = (int)ui_item - 2, t = PRESET.type[ui_blk], ln = ui_list_n((int)ui_blk, t, k);
             if (ln) {                                  /* one filled item a detent, at any speed; it stops at the ends */
@@ -514,7 +514,9 @@ static void ui_knob(int dd, int fast)
                     if (ui_list_name((int)ui_blk, i, nm)) { PRESET.p[ui_blk][k] = (uint8_t)ui_list_val((int)ui_blk, i); break; }
                 return;
             }
-            int v = PRESET.p[ui_blk][k] + dd * (fast ? 5 : 1);
+            int v = PRESET.p[ui_blk][k];
+            if (ui_blk == PX_B_PITCH && t == PX_PIT_HARMONY && k != 1) v = px_harm_step(k, v, dd);
+            else v += dd * (fast ? 5 : 1);
             if (v < 0) v = 0;
             if (v > 100) v = 100;
             PRESET.p[ui_blk][k] = (uint8_t)v;

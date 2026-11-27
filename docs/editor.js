@@ -2,7 +2,7 @@
 // OpenPocket web editor: the start. Finding the pedal and every way that can fail, the sections and the way between
 // them, the DSP load, the keyboard. The sections themselves: edsound.js, edpresets.js, edmodels.js, edmidi.js.
 
-import { app, $, h, icon, on, emit, say, busy } from "./edcore.js";
+import { app, $, h, icon, on, emit, say, busy, firmwareName } from "./edcore.js";
 import { Editor } from "./pxedit.js";
 import { initPresets, loadBank, refreshSlots, refreshBank, stepPreset, save, comparing, compareSlotChanged, compareBeforeUnload } from "./edpresets.js";
 import { initSound } from "./edsound.js";
@@ -47,7 +47,7 @@ async function connect() {
     await loadAssets();
     e.onState = onPush;
     await e.watch(true);
-    $("status").textContent = `${info.identity.replace(/_9?\d+$/, "")} · OpenPocket ${info.version}`;
+    $("status").textContent = `${info.identity.replace(/_9?\d+$/, "")} · ${firmwareName(info)}`;
     setConn("ready");
     emit("slots"); emit("state", {});
     clearInterval(pingTimer);
@@ -105,11 +105,11 @@ const GATE = {
   idle: () => [
     h("h1", { text: "Connect your pedal" }),
     h("ol", { class: "steps" },
-      h("li", {}, h("b", { text: "Plug it in. " }), "Pocket X or BlackBox, with a USB-C cable that carries data."),
+      h("li", {}, h("b", { text: "Plug it in. " }), "Pocket X or BlackBox, with a USB-C cable that carries data. On Android, connect through USB OTG."),
       h("li", {}, h("b", { text: "Press Connect. " }), "The browser asks to use MIDI devices: allow it."),
       h("li", {}, h("b", { text: "Play. " }), "Every change here sounds at once, and what you change on the pedal shows here.")),
     connectBtn("Connect"),
-    h("p", { class: "dim" }, "The pedal needs OpenPocket v32 or newer. ", h("a", { href: "./", text: "Install or update it" }), " first if it runs something older."),
+    h("p", { class: "dim" }, "For scale tracking and the second harmony voice, install pitschmaschine v43. ", h("a", { href: "./", text: "Open the installer" }), "."),
     h("ul", { class: "what" },
       h("li", {}, h("b", { text: "Presets" }), "Browse, rename, reorder, copy and back up the 52 presets."),
       h("li", {}, h("b", { text: "Sound" }), "The signal chain and every block's settings, live."),
@@ -132,10 +132,10 @@ const GATE = {
   ],
   searching: () => [h("h1", { text: "Looking for the pedal…" }), h("p", { class: "dim", text: "If the browser asks to use MIDI devices, allow it." })],
   notfound: () => {
-    const seen = app.access ? [...app.access.inputs.values()].filter((i) => i.state !== "disconnected").map((i) => i.name || "unnamed device") : [];
+    const ports = (direction) => [...(app.access?.[direction].values() || [])].filter((p) => p.state !== "disconnected").map((p) => p.name || "unnamed port").join(", ") || "none";
     return [
       h("h1", { text: "No pedal answered" }),
-      h("p", { id: "seen", text: seen.length ? `The browser sees ${seen.length === 1 ? "this MIDI device" : "these MIDI devices"}: ${seen.join(", ")}. None answered as a pedal running OpenPocket.` : "The browser sees no MIDI device at all." }),
+      h("p", { id: "seen", text: `MIDI inputs: ${ports("inputs")} · MIDI outputs: ${ports("outputs")}` }),
       h("ul", { class: "check" },
         h("li", { text: "Is the pedal switched on and past its start screen?" }),
         h("li", { text: "Does the cable carry data? Many USB-C cables only charge." }),
@@ -207,7 +207,7 @@ function renderConnPop() {
   pop.textContent = "";
   if (!i) return;
   pop.append(h("h2", { text: i.identity.replace(/_9?\d+$/, "") }),
-    h("dl", { class: "facts" }, h("dt", { text: "Firmware" }), h("dd", { text: `OpenPocket ${i.version}` }), h("dt", { text: "Port" }), h("dd", { text: i.port }),
+    h("dl", { class: "facts" }, h("dt", { text: "Firmware" }), h("dd", { text: firmwareName(i) }), h("dt", { text: "Port" }), h("dd", { text: i.port }),
       h("dt", { text: "Presets" }), h("dd", { text: `${i.nslot}, ${app.slots.filter((s) => s.saved).length} of yours` })),
     h("h3", { text: "Keys" }),
     h("dl", { class: "keys" }, h("dt", { text: "/" }), h("dd", { text: "search the presets" }), h("dt", { text: "[  ]" }), h("dd", { text: "previous, next preset" }),

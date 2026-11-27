@@ -73,7 +73,7 @@ function renderHeader() {
   $("compare").disabled = !st.dirty && !cmp;
   $("compare").setAttribute("aria-pressed", cmp ? "true" : "false");
   $("compare").textContent = cmp ? "Back to my changes" : "Compare";
-  document.title = `${st.dirty ? "• " : ""}${slotName(st.slot)} ${st.preset.name} · OpenPocket Editor`;
+  document.title = `${st.dirty ? "• " : ""}${slotName(st.slot)} ${st.preset.name} · pitschmaschine Editor`;
   $("view-sound").classList.toggle("comparing", cmp);
   for (const id of ["tiles", "block"]) $(id).inert = cmp;
   $("hint").textContent = cmp ? "This is the preset as it is saved. Press “Back to my changes” to go on editing."
@@ -254,6 +254,15 @@ function showVal(k) {
 function renderNote() {
   const box = $("blocknote"), b = app.focus, p = app.st.preset;
   box.textContent = "";
+  const type = typeOf(p, b);
+  if (type.name === "HARMONIZER" && type.params[2]?.name === "SCALE") {
+    box.hidden = false;
+    const scale = type.params[2].texts?.[p.p[b][2]];
+    box.append(h("p", { class: "dim", text: scale === "FIXED"
+      ? "FIXED shifts the selected interval in semitones. Choose a scale to track single notes."
+      : "Play single notes. The key and scale set the harmony. Both third options follow the scale." }));
+    return;
+  }
   const kind = ["nam", "ir"].find((k) => app.refs[k] && app.refs[k].b === b && app.refs[k].t === p.type[b]);
   box.hidden = !kind;
   if (!kind) return;

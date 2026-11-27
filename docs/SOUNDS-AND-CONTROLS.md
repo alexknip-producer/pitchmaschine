@@ -94,12 +94,18 @@ mute it. MONO SYNTH needs single notes: it finds the pitch in 30–80 ms and is 
 |---|---|
 | GT | NOISE GATE (THRESH, RELEASE) |
 | CMP | SQUASH (Dyna Comp), STUDIO (parallel, MIX), OPTO LA-2 (optical, slow release), SLOW SWELL (attack removed: violin effect) |
-| PIT | OCTAVER (analog: SUB -1, SUB -2, UP +1), POLY OCTAVE (clean −1 and +1 octave), WHAMMY (±24 semitones, GLIDE), HARMONIZER (fixed interval −OCT…+OCT), DETUNE (doubling ±cents) |
+| PIT | OCTAVER (analog: SUB -1, SUB -2, UP +1), POLY OCTAVE (clean −1 and +1 octave), WHAMMY (±24 semitones, GLIDE), HARMONIZER (fixed or diatonic intervals, up to two voices), DETUNE (doubling ±cents) |
 | SFX | ENVELOPE WAH (Mu-Tron), AUTO WAH (LFO, or fixed wah with DEPTH 0), RING MOD, BITCRUSHER, SLICER (8 rhythm patterns), LO-FI RADIO, SQUARE SYNTH (square-wave synth + sub, opening filter) |
 | EQ | 5 BAND, GRAPHIC 5 (the Mesa "V"), PARAMETRIC |
 | MOD | CE CHORUS, DIMENSION (4 modes), FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, OPTO TREMOLO, BIAS TREMOLO, HARMONIC TREM, ROTARY (Leslie, real SLOW↔FAST ramp), VIBRATO |
 | DLY | DIGITAL, ANALOG BBD, MEMORY MAN (modulated repeats), TAPE EP-3 (wow & flutter), SPACE ECHO (3 heads, 7 combinations), REVERSE, LO-FI, DUAL TAP (quarter + dotted eighth) — TIME 20–2000 ms (REVERSE 250–1000 ms) |
 | REV | ROOM, HALL, CATHEDRAL, PLATE, SPRING (DRIP), SHIMMER (octave in the tail), GATED (80s), AMBIENT (up to 20 s) |
+
+**Harmonizer (PIT)**. `SCALE = FIXED` shifts by the selected semitone interval and works with chords. For single-note playing,
+choose a `KEY` and a tracked scale: major, natural minor, harmonic minor, Dorian, Phrygian, Lydian, Mixolydian or Locrian.
+The `+m3` and `+3RD` settings both select a diatonic third up in a tracked scale, and the two downward thirds work the same way.
+Notes outside the scale are matched to the nearest scale degree, with ties going to the lower degree. The incoming sound stays
+at its original pitch. `VOICE 2` adds another interval when selected, and `MIX` sets the combined harmony level.
 
 The analog/tape delays (ANALOG, MEMORY MAN, TAPE, SPACE ECHO, LO-FI) **self-oscillate above FDBK ≈ 90**, like the
 real ones: lower FDBK to stop it.

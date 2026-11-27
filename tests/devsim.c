@@ -163,7 +163,7 @@ static const char *flash_app_id(void)
 
 int main(int argc, char **argv)
 {
-    const char *stock = 0, *dump = 0;
+    const char *stock = 0, *stock0 = 0, *dump = 0;
     FILE *f;
     int i, mode = 0;                                    /* 0 app, 1 loader */
     if (argc < 2) { fprintf(stderr, "devsim FLASH.bin [--stock ID] [--dump OUT]\n"); return 2; }
@@ -174,8 +174,9 @@ int main(int argc, char **argv)
     f = fopen(argv[1], "rb");
     if (!f || fread(nor, 1, sizeof nor, f) != sizeof nor) { fprintf(stderr, "devsim: %s: need 1 MiB\n", argv[1]); return 2; }
     fclose(f);
+    stock0 = stock;                                     /* (a refused update: back to it) */
     cur_id = stock ? stock : flash_app_id();
-    printf("#port %s\n#log app %s\n", stock ? "USB-Midi" : "OpenPocket", cur_id);
+    printf("#port %s\n#log app %s\n", stock ? "USB-Midi" : "pitschmaschine", cur_id);
     fflush(stdout);
     while (!closed) {
         poll_in(20);
@@ -202,8 +203,8 @@ int main(int argc, char **argv)
                 mode = 1;
                 ota_deadline = 0;                       /* the loader is a fresh program: step 1's 2-minute limit is not its own */
                 stock = 0;
-                cur_id = "ota-OpenPocket_900";
-                printf("#port OpenPocket Update\n");
+                cur_id = "ota-pitschmaschine_900";
+                printf("#port pitschmaschine Update\n");
             }
         } else {
             int rc = ldr_session();
@@ -212,7 +213,13 @@ int main(int argc, char **argv)
                 memset(nor + 0xE0000, 0xFF, 0x5000);    /* (the new app's ota_boot_cleanup) */
                 mode = 0;
                 cur_id = flash_app_id();
-                printf("#port OpenPocket\n#log app %s\n", cur_id);
+                printf("#port pitschmaschine\n#log app %s\n", cur_id);
+            } else if (rc <= LDR_REFUSED) {             /* the device's head refused (1b): the records gone, it restarts */
+                const int rec = ota_rd16(nor + 0xE4F00 + 6) == 0x5441u;   /* on its own firmware (ota.c's record) */
+                mode = 0;
+                stock = stock0;
+                cur_id = stock ? stock : flash_app_id();
+                printf("#port %s\n#log app %s refused record=%s\n", stock ? "USB-Midi" : "pitschmaschine", cur_id, rec ? "flash" : "none");
             }
         }
         fflush(stdout);

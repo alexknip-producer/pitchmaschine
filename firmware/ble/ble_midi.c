@@ -62,7 +62,7 @@ static int ble_adv_on(void)
 {
     ble_user_cmd_prepare(BLE_CMD_ADV_PARAM, 3, BLE_ADV_INTERVAL, BLE_ADV_IND, BLE_ADV_CHMAP);
     ble_user_cmd_prepare(BLE_CMD_ADV_DATA, 2, (int)sizeof ble_adv_data, ble_adv_data);
-    ble_user_cmd_prepare(BLE_CMD_RSP_DATA, 2, (int)sizeof ble_scan_rsp, ble_scan_rsp);
+    ble_user_cmd_prepare(BLE_CMD_RSP_DATA, 2, (int)sizeof ble_scan_rsp, &ble_scan_rsp);
     return ble_user_cmd_prepare(BLE_CMD_ADV_ENABLE, 1, 1);
 }
 
@@ -74,7 +74,7 @@ static uint16_t att_read(uint16_t con, uint16_t handle, uint16_t offset, uint8_t
         if (!buf) return len;
         if (offset >= len) return 0;
         n = (uint16_t)(len - offset) < size ? (uint16_t)(len - offset) : size;
-        memcpy(buf, ble_scan_rsp + 2 + offset, n);
+        memcpy(buf, ble_scan_rsp.name + offset, n);
         return n;
     }
     if (handle == H_MIDI_CCC) {

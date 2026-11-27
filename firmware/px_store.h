@@ -34,7 +34,8 @@ typedef char st_size_check[(sizeof(px_preset_t) < ST_SLOT && ST_NSLOT == 52u) ? 
 #endif
 
 /* pad[0]: the MIDI settings (px_midi.h, px_midi_cfg_pack); 0 = the defaults, which is what every earlier save wrote.
- * pad[1] (v42): bit 0 = USB AUDIO on (px_midi.h, px_ua_on); the other bits 0. 0 = off, as every earlier save wrote */
+ * pad[1] (v42): bit 0 = USB AUDIO on (px_midi.h, px_ua_on); the other bits 0. 0 = off, as every earlier save wrote.
+ * pad[2] bit 0: HARMONIZER settings 2–4 are in use. Bit 1: interval knobs use the extended range. */
 typedef struct { uint32_t magic, seq; uint16_t crc; uint8_t ver, nslot, last, pad[3]; } st_hdr_t;   /* 16 B */
 static uint8_t st_slot[ST_NSLOT][ST_SLOT] __attribute__((aligned(4)));
 static uint32_t st_seq, st_cur;                 /* sequence of the copy in use, its base (0: none yet) */
@@ -90,6 +91,19 @@ static void st_time_v35(void)
         if (st_slot[k][sizeof(px_preset_t)] != ST_MARK) continue;
         px_preset_t *q = (px_preset_t *)(void *)st_slot[k];
         q->p[PX_B_DELAY][0] = (uint8_t)px_dly_time_v35(q->type[PX_B_DELAY], q->p[PX_B_DELAY][0]);
+    }
+}
+static void st_harmonizer(int flags)
+{
+    for (uint32_t k = 0; k < ST_NSLOT; k++) {
+        if (st_slot[k][sizeof(px_preset_t)] != ST_MARK) continue;
+        px_preset_t *q = (px_preset_t *)(void *)st_slot[k];
+        if (q->type[PX_B_PITCH] == PX_PIT_HARMONY) {
+            uint8_t *p = q->p[PX_B_PITCH];
+            if (!(flags & 1)) p[2] = p[3] = p[4] = 0;
+            p[0] = (uint8_t)px_harm_value_v43(0, p[0]);
+            p[4] = (uint8_t)px_harm_value_v43(1, p[4]);
+        }
     }
 }
 static uint32_t st_crc(void)
@@ -154,6 +168,7 @@ static void st_load(void)
     if (best && bh.ver < 3u) st_types_v34();        /* saved before v34: the old amp / drive / cab numbers */
     if (best && bh.ver < 4u) st_time_v35();         /* saved before v35: delay TIME on the 1 s scale */
     if (best && bh.ver < 5u) st_level_v36();        /* saved before v36: preset LEVEL = 0 dB */
+    if (best && !(bh.pad[2] & 2u)) st_harmonizer(bh.pad[2]);
 }
 
 static int st_saved(uint32_t k) { return k < ST_NSLOT && st_slot[k][sizeof(px_preset_t)] == ST_MARK; }
@@ -188,6 +203,7 @@ static int st_commit(void)
     if (!st_ok) return -1;
     memset(&h, 0, sizeof h);
     h.magic = ST_MAGIC; h.seq = st_seq + 1u; h.crc = (uint16_t)st_crc(); h.ver = ST_VER; h.nslot = ST_NSLOT; h.last = st_last; h.pad[0] = st_midi; h.pad[1] = st_usb;
+    h.pad[2] = 3u;
     st_audio_hold(1);
     if (fl_erase4k(base, &k) || fl_erase4k(base + 0x1000u, &k)) rc = -2;
     for (k = ST_S0N; !rc && k < ST_NSLOT; k++)

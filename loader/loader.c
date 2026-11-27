@@ -15,9 +15,10 @@
 #define FELUCCA_OTA 1
 #define FELUCCA_OTA_DRYRUN 0
 #define FELUCCA_USB_PID 0x0002
-#define FELUCCA_USB_PRODUCT "OpenPocket Update"
-#define FELUCCA_USB_MANUFACTURER "OpenPocket"
-#define FELUCCA_ID "ota-OpenPocket_900"   /* hosts look for "ota-" */
+#include "../firmware/px_brand.h"
+#define FELUCCA_USB_PRODUCT PX_BRAND " Update"
+#define FELUCCA_USB_MANUFACTURER PX_BRAND
+#define FELUCCA_ID "ota-" PX_BRAND "_900"
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #include "fm1_time.h"
 #include "fm1_sys.h"
@@ -97,12 +98,14 @@ void ldr_main(void)
         }
         ota_service();                              /* handshake */
         if (usb.ota_req) {
+            int rc;
             usb.ota_req = 0;
-            if (ldr_session() == 0) {
-                fm1_delay_ms(200);                  /* the "success" reply leaves */
+            rc = ldr_session();
+            if (rc == 0 || rc <= LDR_REFUSED) {     /* written; or (1b) the device's head refused, nothing written */
+                fm1_delay_ms(200);                  /* the "success" reply (or the refusal's read) leaves */
                 usb_detach();
                 fm1_delay_ms(30);
-                fm1_core_reset();                   /* the SPL boots the new app */
+                fm1_core_reset();                   /* the SPL boots the new app (refused: the device's own) */
             }
         }
     }
