@@ -1,0 +1,12 @@
+{
+  "version": 42,
+  "packages": [
+    {
+      "model": "BlackBox",
+      "product": "BlackBox_942",
+      "file": "BlackBox_942.fwsc",
+      "size": 676083,
+      "sha256": "95a9cbc38c5ca37967db372e9746948fddb859c6dd951934c8c0a8c69e9d8aac"
+    }
+  ]
+}
