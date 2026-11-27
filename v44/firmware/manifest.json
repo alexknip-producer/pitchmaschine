@@ -1,0 +1,19 @@
+{
+  "version": 44,
+  "packages": [
+    {
+      "model": "PocketX",
+      "product": "PocketX_944",
+      "file": "PocketX_944.fwsc",
+      "size": 676087,
+      "sha256": "5b3ca90377ca37f7cb89f83b552f76eb0eb7c3379e65d7fd64faa0726a9bc4d0"
+    },
+    {
+      "model": "BlackBox",
+      "product": "BlackBox_944",
+      "file": "BlackBox_944.fwsc",
+      "size": 676087,
+      "sha256": "cefe4d6a26695261f9a1efe4d81f48cee4d084e1bed5445a8955ba2b9b06ffd6"
+    }
+  ]
+}
