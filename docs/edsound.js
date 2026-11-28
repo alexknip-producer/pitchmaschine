@@ -13,6 +13,7 @@ let dragging = null;
 let pendingParam = null, sendingParam = false;
 // GLIDE is PIT's sixth control. Its value lives in the spare fourth GT byte on the wire.
 function paramRow(p, b, k) {
+  if (k === 6 && typeOf(p, b).params[k]?.name === "TRACKING") return [p.p[0], 4];
   return k === 5 && typeOf(p, b).params[k]?.name === "GLIDE" ? [p.p[0], 3] : [p.p[b], k];
 }
 export function sendParam(b, k, v) {
@@ -252,7 +253,8 @@ function showVal(k) {
     c.style.setProperty("--p", `${v}%`);
     c.setAttribute("aria-valuetext", t || String(v));
   } else if (c.classList.contains("seg")) {
-    const cur = optionOf(choices(param), p.p[b][k]);
+    const [row, slot] = paramRow(p, b, k);
+    const cur = optionOf(choices(param), row[slot]);
     for (const r of c.children) { const is = +r.dataset.v === cur.value; r.setAttribute("aria-checked", is ? "true" : "false"); r.tabIndex = is ? 0 : -1; }
   }
 }
@@ -267,6 +269,8 @@ function renderNote() {
     box.append(h("p", { class: "dim", text: scale === "FIXED"
       ? "FIXED shifts the selected interval in semitones. Choose a scale to track single notes."
       : "Play single notes. The key and scale set the harmony. Both third options follow the scale." }));
+    if (scale !== "FIXED" && type.params[6]?.name === "TRACKING")
+      box.append(h("p", { class: "dim", text: "BASS tracks down to low B on a five-string bass. GLIDE sets the slide time for both harmony voices." }));
     return;
   }
   const kind = ["nam", "ir"].find((k) => app.refs[k] && app.refs[k].b === b && app.refs[k].t === p.type[b]);

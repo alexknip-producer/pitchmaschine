@@ -159,3 +159,8 @@ Each preset written by OpenPocket v36 carries `"v": 36` (v35: `35`). Older prese
 its delay TIME is moved to v35's scale (the same delay time; REVERSE excepted); amp / drive / cab types from before
 v34 (`"RECTIFIED"`...) become the nearest current type. Each change of the delay or the types is listed in the import
 notes.
+
+### Bass tracking (protocol 6)
+
+PIT HARMONIZER exposes TRACKING at logical index 6. The fifth GT byte carries its
+value in preset and slot frames. Values 0–49 select FAST and 50–100 select BASS.

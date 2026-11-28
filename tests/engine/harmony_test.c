@@ -45,6 +45,35 @@ static void render(px_preset_t p, int note, int reset)
     }
 }
 
+static void bass_phrase(px_preset_t *p, int start, int finish, int soft, int vibrato)
+{
+    px_engine_init(&engine, RATE);
+    px_engine_set(&engine, p);
+    double phase = 0;
+    int first = -1, wrong = 0, changes = 0, last = 0;
+    for (int i = 0; i < RATE / 2; i += PX_MAX_BLOCK) {
+        float in[PX_MAX_BLOCK];
+        for (int k = 0; k < PX_MAX_BLOCK; k++) {
+            double t = (i + k) / (double)RATE;
+            double slide = fmin(1, fmax(0, (t - 0.16) / 0.16));
+            double note = start + slide * (finish - start) + (vibrato ? 0.48 * sin(38 * t) : 0);
+            phase += 6.283185307 * 440 * pow(2, (note - 69) / 12) / RATE;
+            double env = fmin(1, t / (soft ? 0.035 : 0.002));
+            in[k] = env * (0.042 * sin(phase) + 0.15 * sin(2 * phase) + 0.016 * sin(3 * phase));
+        }
+        px_engine_process(&engine, in, out, PX_MAX_BLOCK);
+        int note = engine.harm.note;
+        if (note && first < 0) first = i + PX_MAX_BLOCK;
+        if (note && (note < start || note > finish)) wrong++;
+        if (last && note != last) changes++;
+        last = note;
+    }
+    printf("bass %d -> %d, first lock %.1f ms, outside-range blocks %d, changes %d\n",
+           start, finish, 1000.0 * first / RATE, wrong, changes);
+    check(first > 0 && first < RATE / 8 && !wrong && last == finish && changes == finish - start,
+          "bass captures and follows the fretless phrase");
+}
+
 int main(void)
 {
     px_preset_t p;
@@ -106,6 +135,11 @@ int main(void)
     }
     render(p, 60, 0);
     check(!engine.harm_glide.remaining[0] && !engine.harm_glide.remaining[1], "both glides finish on a held note");
+    *px_param_slot(&p, PX_B_PITCH, PX_HARM_TRACKING) = 100;
+    bass_phrase(&p, 23, 23, 0, 0);  /* open B0, second harmonic dominates */
+    bass_phrase(&p, 28, 28, 1, 0);  /* soft open E1 */
+    bass_phrase(&p, 23, 26, 0, 0);  /* fretless slide B0 to D1 */
+    bass_phrase(&p, 31, 31, 1, 1);  /* vibrato within one semitone */
     if (!failures) puts("harmonizer tests passed");
     return failures != 0;
 }

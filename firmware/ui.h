@@ -90,13 +90,14 @@ static struct {
     uint8_t tile_on[PX_NBLK], tile_sel[PX_NBLK], tile_blk[PX_NBLK], tile_mv[PX_NBLK];
     int info_b, info_t, info_on, info_m;
     int blk, type, np, item, mode, on;
-    uint8_t val[PX_NPAR + 1];
+    uint8_t val[PX_NPAR + 2];
     int hint, amp_ld, row_ld; uint32_t bnum;
     char status[12]; int status_kind;
 } uc;
 static void ui_invalidate(void) { uc.full = 1; }
 static int ui_np(void) { return px_nparams((int)ui_blk, PRESET.type[ui_blk]); }
-static int ui_first_row(void) { return ui_item >= 2u + PX_NPAR ? 1 : 0; }
+static int ui_row_offset(int item) { return item > PX_NPAR + 1 ? item - PX_NPAR - 1 : 0; }
+static int ui_first_row(void) { return ui_row_offset((int)ui_item); }
 static int ui_nitems(void) { return 2 + ui_np(); }     /* 0 = type, 1 = on/off, 2.. = parameters */
 static const char *ui_block_name(int b) { return b == PX_B_SYN ? "SYNTH" : px_block_name(b); }   /* (the documents' name) */
 
@@ -415,7 +416,7 @@ static void draw_item(int it)
 static void draw_edit(int force)
 {
     int type = PRESET.type[ui_blk], np = ui_np(), on = PRESET.on[ui_blk] != 0;
-    if (force || uc.blk != (int)ui_blk || uc.type != type || (uc.item >= 2 + PX_NPAR) != ui_first_row()) {
+    if (force || uc.blk != (int)ui_blk || uc.type != type || ui_row_offset(uc.item) != ui_first_row()) {
         draw_band(1); draw_type();
         lcd_rect(0, E_TYPE_Y + 26u, 240, E_P0 - E_TYPE_Y - 26u, UI_BG);
         for (int k = ui_first_row(); k < ui_first_row() + PX_NPAR; k++) draw_row(k);
@@ -518,6 +519,7 @@ static void ui_knob(int dd, int fast)
             }
             int v = *slot;
             if (ui_blk == PX_B_PITCH && t == PX_PIT_HARMONY && k != 1 && k < PX_NPAR) v = px_harm_step(k, v, dd);
+            else if (ui_blk == PX_B_PITCH && k == PX_HARM_TRACKING) v = dd > 0 ? 100 : 0;
             else v += dd * (fast ? 5 : 1);
             if (v < 0) v = 0;
             if (v > 100) v = 100;

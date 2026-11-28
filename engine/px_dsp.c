@@ -354,10 +354,10 @@ static const tdef T_COMP[PX_CMP_COUNT] = {
 static const char *const PN_OCT[] = {"DRY", "SUB -1", "SUB -2", "UP +1", "TONE"};
 static const char *const PN_POLY[] = {"DRY", "OCT -1", "OCT +1"};
 static const char *const PN_WHAM[] = {"SHIFT", "MIX", "GLIDE"};
-static const char *const PN_HARM[] = {"INTERVAL", "MIX", "SCALE", "KEY", "VOICE 2", "GLIDE"};
+static const char *const PN_HARM[] = {"INTERVAL", "MIX", "SCALE", "KEY", "VOICE 2", "GLIDE", "TRACKING"};
 static const char *const PN_DET[] = {"CENTS", "MIX"};
 static const tdef T_PITCH[PX_PIT_COUNT] = {
-    {"OCTAVER", 5, PN_OCT}, {"POLY OCTAVE", 3, PN_POLY}, {"WHAMMY", 3, PN_WHAM}, {"HARMONIZER", 6, PN_HARM},
+    {"OCTAVER", 5, PN_OCT}, {"POLY OCTAVE", 3, PN_POLY}, {"WHAMMY", 3, PN_WHAM}, {"HARMONIZER", 7, PN_HARM},
     {"DETUNE", 2, PN_DET}};
 
 static const char *const PN_AWAH[] = {"SENS", "RESO", "RANGE", "DECAY"};
@@ -710,6 +710,7 @@ int px_param_text(int b, int t, int k, int v, char *buf)
             if (k == 0) { put_str(buf, HARM_TXT[harm_choice(v, HARM_INTERVALS)]); return 1; }
             if (k == 2) { put_str(buf, HARM_SCALE[harm_scale(v)]); return 1; }
             if (k == 3) { put_str(buf, HARM_KEY[harm_choice(v, 12)]); return 1; }
+            if (k == PX_HARM_TRACKING) { put_str(buf, v >= 50 ? "BASS" : "FAST"); return 1; }
             if (k == PX_HARM_GLIDE) {
                 if (!v) put_str(buf, "OFF");
                 else {
@@ -767,6 +768,7 @@ void px_preset_set_type(px_preset_t *p, int blk, uint8_t type)
     if (blk == PX_B_PITCH && type == PX_PIT_HARMONY && p->type[blk] != type) {
         p->p[blk][2] = p->p[blk][3] = p->p[blk][4] = 0;
         *px_param_slot(p, blk, PX_HARM_GLIDE) = 0;
+        *px_param_slot(p, blk, PX_HARM_TRACKING) = 0;
     }
     p->type[blk] = type;
 }
@@ -992,6 +994,7 @@ static void rc_dyn(px_engine *e)
 static void harm_reset(px_engine *e)
 {
     e->harm.sum = e->harm.lp = e->harm.period = e->harm.gain = 0.0f;
+    e->harm.pending_note = 0;
     e->harm.phase = e->harm.head = e->harm.filled = e->harm.hop = e->harm.misses = e->harm.note = 0;
     e->ps_off[0][0] = e->ps_off[0][1] = e->ps_off[1][0] = e->ps_off[1][1] = 0.0f;
     e->harm_glide.remaining[0] = e->harm_glide.remaining[1] = 0;
@@ -1004,6 +1007,7 @@ static void rc_pitch(px_engine *e)
     const uint8_t *q = p->p[PX_B_PITCH];
     int t = p->type[PX_B_PITCH] % PX_PIT_COUNT;
     int tracking = t == PX_PIT_HARMONY && harm_scale(q[2]);
+    if (tracking && p->p[PX_B_GATE][PX_TRACKING_SLOT] >= 50) tracking = 2;
     if (tracking != e->harm.tracking) harm_reset(e);
     e->harm.tracking = (uint8_t)tracking;
     e->ps_nv = 0;
@@ -2245,7 +2249,11 @@ void px_engine_knobs(px_engine *e, const px_preset_t *p)
     for (int b = 0; b < PX_NBLK; b++) {
         if (!memcmp(old.p[b], p->p[b], b == PX_B_CAB ? 3 : PX_NPAR)) continue;   /* (CAB: 3 settings) */
         switch (b) {
-        case PX_B_GATE: case PX_B_COMP: rc_dyn(e); break;
+        case PX_B_GATE:
+            if (old.p[b][PX_TRACKING_SLOT] != p->p[b][PX_TRACKING_SLOT] && p->type[PX_B_PITCH] == PX_PIT_HARMONY)
+                rc_pitch(e);
+            /* fall through */
+        case PX_B_COMP: rc_dyn(e); break;
         case PX_B_PITCH: rc_pitch(e); break;
         case PX_B_SFX: rc_sfx(e); break;
         case PX_B_DRIVE: rc_drive(e); break;
@@ -2718,15 +2726,17 @@ PX_INL static inline float ps_voice_al(float *buf, int w, float *ph, float *off,
     return rd_frac(buf, PX_PS_N - 1, pa) * g + rd_frac(buf, PX_PS_N - 1, pb) * (1.0f - g);
 }
 
-/* YIN's cumulative mean normalised difference on an 8:1 decimated signal. One short, bounded search per hop. */
-enum { HARM_DEC = 8, HARM_HOP = 48, HARM_WINDOW = 32, HARM_SHIFT_WINDOW = 1100 };
-static __attribute__((noinline)) float harm_period(const float *end, int min_lag, int max_lag)
+/* YIN's cumulative mean normalised difference on a decimated signal. One short, bounded search per hop. */
+enum { HARM_DEC = 8, BASS_DEC = 24, BASS_HOP = 16, HARM_HOP = 48, HARM_WINDOW = 32, HARM_SHIFT_WINDOW = 1100 };
+static __attribute__((noinline)) float harm_period(const float *end, int min_lag, int max_lag, int bass)
 {
+    float candidate = 0.0f, error = 0.0f;
     const float *x = end - HARM_WINDOW;
     float energy = 0.0f;
     for (int i = 0; i < HARM_WINDOW; i++) energy += x[i] * x[i];
     if (energy < HARM_WINDOW * 1e-6f) return 0.0f;
 
+    float lag_energy = energy;
     float sum = 1e-12f, left = 1.0f, mid = 1.0f, left_diff = 0.0f, mid_diff = 0.0f;
     for (int lag = 1; lag <= max_lag; lag++) {
         const float *y = x - lag;
@@ -2736,6 +2746,14 @@ static __attribute__((noinline)) float harm_period(const float *end, int min_lag
             float c = x[i + 2] - y[i + 2], d = x[i + 3] - y[i + 3];
             diff += a * a + b * b + c * c + d * d;
         }
+        if (bass) {
+            /* A pluck changes level within a low-B period. Compare waveform shape
+             * independently of that envelope, using rolling energy for the lagged window. */
+            lag_energy += y[0] * y[0] - y[HARM_WINDOW] * y[HARM_WINDOW];
+            float dot = 0.5f * (energy + lag_energy - diff);
+            diff = dot > 0.0f && lag_energy > 1e-9f ? energy - dot * dot / lag_energy : energy;
+            if (diff < 0.0f) diff = 0.0f;
+        }
         sum += diff;
         float right = diff * (float)lag / sum;
         if (lag > min_lag && mid < 0.20f && mid <= left && mid < right) {
@@ -2744,30 +2762,45 @@ static __attribute__((noinline)) float harm_period(const float *end, int min_lag
             float fraction = curve > 0.0f ? 0.5f * (left_diff - diff) / curve : 0.0f;
             if (fraction > 0.5f) fraction = 0.5f;
             if (fraction < -0.5f) fraction = -0.5f;
-            return (float)(lag - 1) + fraction;
+            float period = (float)(lag - 1) + fraction;
+            if (!bass) return period;
+            /* Prefer the first dip unless a multiple explains substantially more signal.
+             * A pure note repeats equally well at two periods and keeps the first dip. */
+            if (!candidate || (mid_diff < 0.38f * error && error > energy * 0.004f)) {
+                candidate = period;
+                error = mid_diff;
+            }
+            if (error < energy * 0.004f) break;
         }
         left = mid;
         mid = right;
         left_diff = mid_diff;
         mid_diff = diff;
     }
-    return 0.0f;
+    return candidate;
 }
 
 static __attribute__((noinline)) void harm_update(px_engine *e, float period, const uint8_t *scale, int key,
                                                   int first, int second)
 {
     if (period <= 0.0f) {
+        e->harm.pending_note = 0;
         if (e->harm.misses < 3) e->harm.misses++;
         if (e->harm.misses == 3) e->harm.note = 0;
         return;
     }
     const int previous = e->harm.note;
-    e->harm.period = period * HARM_DEC;
+    const int bass = e->harm.tracking == 2;
     e->harm.misses = 0;
-    float pitch = 69.0f + logf(e->sr / (e->harm.period * 440.0f)) * 17.31234f;
+    float pitch = 69.0f + logf(e->sr / (period * 440.0f)) * 17.31234f;
     int note = (int)(pitch + 0.5f);
-    if (e->harm.note && px_abs(pitch - (float)e->harm.note) < 0.62f) note = e->harm.note;
+    if (e->harm.note && px_abs(pitch - (float)e->harm.note) < (bass ? 0.73f : 0.62f)) note = e->harm.note;
+    if (bass && previous != note && e->harm.pending_note != note) {
+        e->harm.pending_note = (uint8_t)note;
+        return;
+    }
+    e->harm.pending_note = 0;
+    e->harm.period = period;
     e->harm.note = (uint8_t)note;
 
     int pc = (note + 12 - key) % 12, degree = 0;
@@ -2798,12 +2831,15 @@ static __attribute__((noinline)) void harm_update(px_engine *e, float period, co
 }
 
 /* At a tap reset, offset its delay by less than one period to match the other tap's phase.
- * The largest tracked period plus the shift window fits the existing pitch buffer. */
+ * Keep the offset within the existing pitch buffer throughout the tap sweep. */
 static inline float harm_align(float ref, float delay, float period)
 {
     float diff = ref - delay;
     float off = diff - (float)(int)(diff / period) * period;
-    return off < 0.0f ? off + period : off;
+    if (off < 0.0f) off += period;
+    /* The tap traverses the entire shift window before the next reset. */
+    if (off > PX_PS_N - HARM_SHIFT_WINDOW - 5) off = 0.0f;
+    return off;
 }
 
 static float harm_voice(px_engine *e, int v, int w)
@@ -2830,8 +2866,10 @@ static __attribute__((noinline)) void harm_run(px_engine *e, float *xb, int n, f
 {
     const uint8_t *q = e->cur.p[PX_B_PITCH], *scale = HARM_DEGREES[harm_scale(q[2]) - 1];
     const int key = harm_choice(q[3], 12), first = harm_choice(q[0], HARM_INTERVALS), second = harm_choice(q[4], HARM_INTERVALS + 1) - 1;
-    const int min_lag = (int)(e->sr / (HARM_DEC * 1400.0f));
-    int max_lag = (int)(e->sr / (HARM_DEC * 65.0f)) + 2;
+    const int bass = e->harm.tracking == 2;
+    const int dec = bass ? BASS_DEC : HARM_DEC, hop = bass ? BASS_HOP : HARM_HOP;
+    const int min_lag = (int)(e->sr / (dec * (bass ? 650.0f : 1400.0f)));
+    int max_lag = (int)(e->sr / (dec * (bass ? 27.0f : 65.0f))) + 2;
     if (max_lag > PX_HARM_HISTORY - HARM_WINDOW) max_lag = PX_HARM_HISTORY - HARM_WINDOW;
 
     int w = e->ps_w;
@@ -2841,15 +2879,21 @@ static __attribute__((noinline)) void harm_run(px_engine *e, float *xb, int n, f
         float x = xb[k];
         e->ps_buf[w] = x;
         sum += x;
-        if (++phase == HARM_DEC) {
+        if (++phase == dec) {
             unsigned h = e->harm.head;
-            e->harm.lp += 0.65f * (sum * (1.0f / HARM_DEC) - e->harm.lp);
+            e->harm.lp += 0.65f * (sum * (bass ? 1.0f / BASS_DEC : 1.0f / HARM_DEC) - e->harm.lp);
             e->harm.history[h] = e->harm.history[h + PX_HARM_HISTORY] = e->harm.lp;
             e->harm.head = (uint8_t)((h + 1u) & (PX_HARM_HISTORY - 1u));
             if (e->harm.filled < PX_HARM_HISTORY) e->harm.filled++;
-            if (++e->harm.hop >= HARM_HOP && e->harm.filled >= HARM_WINDOW + max_lag) {
+            int available = (int)e->harm.filled - HARM_WINDOW;
+            if (++e->harm.hop >= hop && available >= (bass ? min_lag + 2 : max_lag)) {
                 const float *end = e->harm.history + PX_HARM_HISTORY + e->harm.head;
-                harm_update(e, harm_period(end, min_lag, max_lag), scale, key, first, second);
+                int limit = available < max_lag ? available : max_lag;
+                float period = harm_period(end, min_lag, limit, bass);
+                /* Allow upper notes to lock early. On a low attack, gather enough
+                 * history to check the octave below before accepting the first dip. */
+                if (bass && limit < max_lag && 2.0f * period + 1.0f > limit) period = 0.0f;
+                harm_update(e, period * dec, scale, key, first, second);
                 e->harm.hop = 0;
             }
             phase = 0;

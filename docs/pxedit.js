@@ -310,7 +310,7 @@ export class Editor {
 }
 
 // ---- preset files (JSON, blocks and types by name) ----
-const harmonyFormat = (type) => type?.params[5]?.name === "GLIDE" ? 45 : type?.params[0]?.texts?.includes("+2OCT") ? 44 : type?.params.length === 5 ? 43 : 36;
+const harmonyFormat = (type) => type?.params[6]?.name === "TRACKING" ? 46 : type?.params[5]?.name === "GLIDE" ? 45 : type?.params[0]?.texts?.includes("+2OCT") ? 44 : type?.params.length === 5 ? 43 : 36;
 const harmonyRemap = (v, from, to) => Math.ceil(Math.min(to - 1, Math.floor(v * from / 101)) * 101 / to);
 
 export function presetToJSON(q, cat, slot) {
@@ -353,6 +353,7 @@ export function presetFromJSON(o, cat, base) {
       const v = Number(ob.params[k]);
       if (Number.isFinite(v)) q.p[i][k] = Math.max(0, Math.min(100, Math.round(v)));
     }
+    if (!(o.v >= 46) && ob.block === "GT") q.p[i][4] = 0;
     if (!(o.v >= 45) && ob.block === "GT") q.p[i][3] = 0;
     if (!(o.v >= 36) && ob.block === "GT") q.p[i][2] = 50;           // before v36: no preset LEVEL (0 dB)
     const type = cat.blocks[i].types[t];

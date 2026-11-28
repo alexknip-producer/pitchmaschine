@@ -106,6 +106,8 @@ choose a `KEY` and a tracked scale: major, natural minor, harmonic minor, Dorian
 The `+m3` and `+3RD` settings both select a diatonic third up in a tracked scale, and the two downward thirds work the same way.
 Notes outside the scale are matched to the nearest scale degree, with ties going to the lower degree. The incoming sound stays
 at its original pitch. `VOICE 2` adds another interval when selected, and `MIX` sets the combined harmony level.
+For five-string bass, select `TRACKING = BASS`. It extends detection down to about 27 Hz and confirms note changes
+across successive analysis frames. `FAST` keeps the shorter guitar tracking window.
 In a tracked scale, turn up `GLIDE` to slide both harmony voices between detected notes. The first note after silence
 starts directly at its target. Choose `OFF` (the default) or 5–500 ms in steps of 5 ms.
 

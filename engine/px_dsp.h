@@ -77,10 +77,11 @@ typedef struct {
 } px_preset_t;
 
 /* Sixth logical PIT parameter uses a spare byte in the existing preset and SysEx layout. */
-enum { PX_HARM_GLIDE = PX_NPAR, PX_GLIDE_SLOT = 3 };
+enum { PX_HARM_GLIDE = PX_NPAR, PX_HARM_TRACKING, PX_GLIDE_SLOT = 3, PX_TRACKING_SLOT = 4 };
 static inline uint8_t *px_param_slot(px_preset_t *p, int b, int k)
 {
     if (b == PX_B_PITCH && k == PX_HARM_GLIDE) return &p->p[PX_B_GATE][PX_GLIDE_SLOT];
+    if (b == PX_B_PITCH && k == PX_HARM_TRACKING) return &p->p[PX_B_GATE][PX_TRACKING_SLOT];
     return &p->p[b][k];
 }
 
@@ -182,7 +183,7 @@ typedef struct {
     struct {
         float history[2 * PX_HARM_HISTORY];
         float sum, lp, period, gain;
-        uint8_t phase, head, filled, hop, misses, note, tracking, second_active;
+        uint8_t phase, head, filled, hop, misses, note, tracking, second_active, pending_note;
     } harm;
     px_bq oct_lp, oct_lp2, oct_sublp, oct_sublp2, oct_bp, oct_uphp;
     float oct_env, oct_ff, oct_ff2, oct_prev, oct_dry, oct_s1, oct_s2, oct_up;
