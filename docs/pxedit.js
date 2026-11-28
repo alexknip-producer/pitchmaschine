@@ -131,7 +131,7 @@ export class Editor {
 
   // ---- the catalogue: blocks, types, parameter names and value texts (cached per firmware) ----
   async catalog(progress = () => {}) {
-    const key = `openpocket-cat-${this.info.identity}-${this.info.version}`;
+    const key = `openpocket-cat-${this.info.proto}-${this.info.identity}-${this.info.version}`;
     try { const c = JSON.parse(localStorage.getItem(key) || "null"); if (c && c.blocks && c.blocks.length === this.info.nblk) { this.cat = c; if (this.hasNam) await this.namTexts(); if (this.hasIr) await this.irTexts(); return c; } } catch (_) { }
     const blocks = [];
     for (let b = 0; b < this.info.nblk; b++) {
@@ -310,7 +310,7 @@ export class Editor {
 }
 
 // ---- preset files (JSON, blocks and types by name) ----
-const harmonyFormat = (type) => type?.params[0]?.texts?.includes("+2OCT") ? 44 : type?.params.length === 5 ? 43 : 36;
+const harmonyFormat = (type) => type?.params[5]?.name === "GLIDE" ? 45 : type?.params[0]?.texts?.includes("+2OCT") ? 44 : type?.params.length === 5 ? 43 : 36;
 const harmonyRemap = (v, from, to) => Math.ceil(Math.min(to - 1, Math.floor(v * from / 101)) * 101 / to);
 
 export function presetToJSON(q, cat, slot) {
@@ -353,6 +353,7 @@ export function presetFromJSON(o, cat, base) {
       const v = Number(ob.params[k]);
       if (Number.isFinite(v)) q.p[i][k] = Math.max(0, Math.min(100, Math.round(v)));
     }
+    if (!(o.v >= 45) && ob.block === "GT") q.p[i][3] = 0;
     if (!(o.v >= 36) && ob.block === "GT") q.p[i][2] = 50;           // before v36: no preset LEVEL (0 dB)
     const type = cat.blocks[i].types[t];
     if (ob.block === "PIT" && type?.name === "HARMONIZER") {

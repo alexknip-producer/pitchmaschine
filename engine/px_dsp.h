@@ -76,6 +76,14 @@ typedef struct {
     uint8_t order[PX_NBLK];        /* processing (and display) order: a permutation of the block indices */
 } px_preset_t;
 
+/* Sixth logical PIT parameter uses a spare byte in the existing preset and SysEx layout. */
+enum { PX_HARM_GLIDE = PX_NPAR, PX_GLIDE_SLOT = 3 };
+static inline uint8_t *px_param_slot(px_preset_t *p, int b, int k)
+{
+    if (b == PX_B_PITCH && k == PX_HARM_GLIDE) return &p->p[PX_B_GATE][PX_GLIDE_SLOT];
+    return &p->p[b][k];
+}
+
 void px_order_default(uint8_t *order);
 int  px_order_valid(const uint8_t *order);   /* 1 = a permutation of 0..PX_NBLK-1 */
 void px_preset_set_type(px_preset_t *p, int blk, uint8_t type);
@@ -165,11 +173,16 @@ typedef struct {
     float cmp_env, cmp_slow, cmp_att, cmp_rel, cmp_k, cmp_make, cmp_mix, cmp_sw, cmp_thr, cmp_rise, cmp_slowk;
     /* pitch: delay-line shifters (2 voices) + analog octaver */
     float ps_buf[PX_PS_N]; int ps_w, ps_nv;
-    float ps_ph[2], ps_inc[2], ps_W[2], ps_lvl[2], ps_off[2][2], ps_dry, ps_r, ps_rt, ps_glide, ps_invW;
+    float ps_ph[2], ps_inc[2], ps_lvl[2], ps_off[2][2], ps_dry, ps_r;
+    /* Tracked harmony and the fixed delay-line shifters are mutually exclusive. */
+    union {
+        struct { float ps_W[2], ps_rt, ps_glide, ps_invW; };
+        struct { float target_inc[2], step[2]; int remaining[2]; } harm_glide;
+    };
     struct {
         float history[2 * PX_HARM_HISTORY];
         float sum, lp, period, gain;
-        uint8_t phase, head, filled, hop, misses, note, tracking;
+        uint8_t phase, head, filled, hop, misses, note, tracking, second_active;
     } harm;
     px_bq oct_lp, oct_lp2, oct_sublp, oct_sublp2, oct_bp, oct_uphp;
     float oct_env, oct_ff, oct_ff2, oct_prev, oct_dry, oct_s1, oct_s2, oct_up;

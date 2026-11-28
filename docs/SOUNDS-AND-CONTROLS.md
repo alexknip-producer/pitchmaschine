@@ -106,6 +106,8 @@ choose a `KEY` and a tracked scale: major, natural minor, harmonic minor, Dorian
 The `+m3` and `+3RD` settings both select a diatonic third up in a tracked scale, and the two downward thirds work the same way.
 Notes outside the scale are matched to the nearest scale degree, with ties going to the lower degree. The incoming sound stays
 at its original pitch. `VOICE 2` adds another interval when selected, and `MIX` sets the combined harmony level.
+In a tracked scale, turn up `GLIDE` to slide both harmony voices between detected notes. The first note after silence
+starts directly at its target. Choose `OFF` (the default) or 5–500 ms in steps of 5 ms.
 
 The analog/tape delays (ANALOG, MEMORY MAN, TAPE, SPACE ECHO, LO-FI) **self-oscillate above FDBK ≈ 90**, like the
 real ones: lower FDBK to stop it.

@@ -96,6 +96,16 @@ int main(void)
     render(p, 48, 1);
     check(amplitude(hz(52)) > 0.03 && amplitude(hz(72)) > 0.03, "tracked voice two shifts up two octaves");
 
+    *px_param_slot(&p, PX_B_PITCH, PX_HARM_GLIDE) = 100;
+    render(p, 48, 1);
+    check(!engine.harm_glide.remaining[0] && !engine.harm_glide.remaining[1], "first detected note starts in tune");
+    render(p, 60, 0);   /* Same intervals, new octave; 372 ms into a 500 ms slide. */
+    for (int v = 0; v < 2; v++) {
+        check(engine.harm_glide.remaining[v] > 0 && engine.ps_inc[v] > engine.harm_glide.target_inc[v],
+              "both harmony voices approach the higher note from below");
+    }
+    render(p, 60, 0);
+    check(!engine.harm_glide.remaining[0] && !engine.harm_glide.remaining[1], "both glides finish on a held note");
     if (!failures) puts("harmonizer tests passed");
     return failures != 0;
 }

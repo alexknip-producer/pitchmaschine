@@ -90,12 +90,13 @@ static struct {
     uint8_t tile_on[PX_NBLK], tile_sel[PX_NBLK], tile_blk[PX_NBLK], tile_mv[PX_NBLK];
     int info_b, info_t, info_on, info_m;
     int blk, type, np, item, mode, on;
-    uint8_t val[PX_NPAR];
+    uint8_t val[PX_NPAR + 1];
     int hint, amp_ld, row_ld; uint32_t bnum;
     char status[12]; int status_kind;
 } uc;
 static void ui_invalidate(void) { uc.full = 1; }
 static int ui_np(void) { return px_nparams((int)ui_blk, PRESET.type[ui_blk]); }
+static int ui_first_row(void) { return ui_item >= 2u + PX_NPAR ? 1 : 0; }
 static int ui_nitems(void) { return 2 + ui_np(); }     /* 0 = type, 1 = on/off, 2.. = parameters */
 static const char *ui_block_name(int b) { return b == PX_B_SYN ? "SYNTH" : px_block_name(b); }   /* (the documents' name) */
 
@@ -358,12 +359,12 @@ static void ui_hz_text(char *b, int off)   /* v42: USER IR's cut frequencies wit
 #define E_LIST_X 96u                   /* a list setting: its place at the left, the item's name from here */
 static void draw_bar(int k)            /* value + bar: the only thing that moves while adjusting */
 {
-    uint32_t y = E_P0 + (uint32_t)k * E_ROW;
+    uint32_t y = E_P0 + (uint32_t)(k - ui_first_row()) * E_ROW;
     int sel = (UI_PAGE && (int)ui_item == k + 2), ed = sel && ui_mode == M_EDIT, t = PRESET.type[ui_blk];
     int ln = ui_list_n((int)ui_blk, t, k), ld = ui_loading_row(k);
     uint16_t bg = sel ? C_CARD : UI_BG, vc = ld ? UI_DIM : ed ? UI_ACC : UI_TXT;   /* (the new name stays grey until it plays) */
     uint16_t fc = ed ? UI_ACC : BLK_COL[ui_blk];
-    uint32_t v = PRESET.p[ui_blk][k]; if (v > 100u) v = 100u;
+    uint32_t v = *px_param_slot(&PRESET, (int)ui_blk, k); if (v > 100u) v = 100u;
     char b[16];
     uc.val[k] = (uint8_t)v;
     if (ln) {                          /* "MODEL 6/14", the name, one segment per filled item */
@@ -392,7 +393,7 @@ static void draw_bar(int k)            /* value + bar: the only thing that moves
 }
 static void draw_row(int k)            /* one full setting row */
 {
-    uint32_t y = E_P0 + (uint32_t)k * E_ROW;
+    uint32_t y = E_P0 + (uint32_t)(k - ui_first_row()) * E_ROW;
     if (k >= ui_np()) { lcd_rect(0, y, 240, E_ROW, UI_BG); return; }
     int sel = (UI_PAGE && (int)ui_item == k + 2);
     uint16_t bg = sel ? C_CARD : UI_BG;
@@ -414,10 +415,10 @@ static void draw_item(int it)
 static void draw_edit(int force)
 {
     int type = PRESET.type[ui_blk], np = ui_np(), on = PRESET.on[ui_blk] != 0;
-    if (force || uc.blk != (int)ui_blk || uc.type != type) {
+    if (force || uc.blk != (int)ui_blk || uc.type != type || (uc.item >= 2 + PX_NPAR) != ui_first_row()) {
         draw_band(1); draw_type();
         lcd_rect(0, E_TYPE_Y + 26u, 240, E_P0 - E_TYPE_Y - 26u, UI_BG);
-        for (int k = 0; k < PX_NPAR; k++) draw_row(k);
+        for (int k = ui_first_row(); k < ui_first_row() + PX_NPAR; k++) draw_row(k);
         lcd_rect(0, E_P0 + PX_NPAR * E_ROW, 240, F_Y - (E_P0 + PX_NPAR * E_ROW), UI_BG);
         uc.blk = (int)ui_blk; uc.type = type; uc.np = np; uc.item = (int)ui_item; uc.mode = (int)ui_mode; uc.on = on;
         return;
@@ -429,8 +430,8 @@ static void draw_edit(int force)
         draw_item((int)ui_item);
     }
     if (uc.on != on || uc.bnum != cur_preset) { draw_band(1); uc.on = on; }
-    if (np > 0 && ui_loading_row(0) != uc.row_ld) draw_row(0);
-    for (int k = 0; k < np; k++) if (uc.val[k] != PRESET.p[ui_blk][k]) draw_bar(k);
+    if (np > 0 && !ui_first_row() && ui_loading_row(0) != uc.row_ld) draw_row(0);
+    for (int k = ui_first_row(); k < np && k < ui_first_row() + PX_NPAR; k++) if (uc.val[k] != *px_param_slot(&PRESET, (int)ui_blk, k)) draw_bar(k);
 }
 
 /* ---- render: sends only what changed to the screen ---- */
@@ -508,18 +509,19 @@ static void ui_knob(int dd, int fast)
             px_preset_set_type(&PRESET, (int)ui_blk, (uint8_t)((PRESET.type[ui_blk] + nt + dd) % nt));
         } else if (ui_item >= 2u) {
             int k = (int)ui_item - 2, t = PRESET.type[ui_blk], ln = ui_list_n((int)ui_blk, t, k);
+            uint8_t *slot = px_param_slot(&PRESET, (int)ui_blk, k);
             if (ln) {                                  /* one filled item a detent, at any speed; it stops at the ends */
                 char nm[12];
-                for (int i = ui_list_of((int)ui_blk, PRESET.p[ui_blk][k]) + dd; i >= 0 && i < ln; i += dd)
-                    if (ui_list_name((int)ui_blk, i, nm)) { PRESET.p[ui_blk][k] = (uint8_t)ui_list_val((int)ui_blk, i); break; }
+                for (int i = ui_list_of((int)ui_blk, *slot) + dd; i >= 0 && i < ln; i += dd)
+                    if (ui_list_name((int)ui_blk, i, nm)) { *slot = (uint8_t)ui_list_val((int)ui_blk, i); break; }
                 return;
             }
-            int v = PRESET.p[ui_blk][k];
-            if (ui_blk == PX_B_PITCH && t == PX_PIT_HARMONY && k != 1) v = px_harm_step(k, v, dd);
+            int v = *slot;
+            if (ui_blk == PX_B_PITCH && t == PX_PIT_HARMONY && k != 1 && k < PX_NPAR) v = px_harm_step(k, v, dd);
             else v += dd * (fast ? 5 : 1);
             if (v < 0) v = 0;
             if (v > 100) v = 100;
-            PRESET.p[ui_blk][k] = (uint8_t)v;
+            *slot = (uint8_t)v;
         }
     }
 }

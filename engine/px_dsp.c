@@ -354,10 +354,10 @@ static const tdef T_COMP[PX_CMP_COUNT] = {
 static const char *const PN_OCT[] = {"DRY", "SUB -1", "SUB -2", "UP +1", "TONE"};
 static const char *const PN_POLY[] = {"DRY", "OCT -1", "OCT +1"};
 static const char *const PN_WHAM[] = {"SHIFT", "MIX", "GLIDE"};
-static const char *const PN_HARM[] = {"INTERVAL", "MIX", "SCALE", "KEY", "VOICE 2"};
+static const char *const PN_HARM[] = {"INTERVAL", "MIX", "SCALE", "KEY", "VOICE 2", "GLIDE"};
 static const char *const PN_DET[] = {"CENTS", "MIX"};
 static const tdef T_PITCH[PX_PIT_COUNT] = {
-    {"OCTAVER", 5, PN_OCT}, {"POLY OCTAVE", 3, PN_POLY}, {"WHAMMY", 3, PN_WHAM}, {"HARMONIZER", 5, PN_HARM},
+    {"OCTAVER", 5, PN_OCT}, {"POLY OCTAVE", 3, PN_POLY}, {"WHAMMY", 3, PN_WHAM}, {"HARMONIZER", 6, PN_HARM},
     {"DETUNE", 2, PN_DET}};
 
 static const char *const PN_AWAH[] = {"SENS", "RESO", "RANGE", "DECAY"};
@@ -710,6 +710,16 @@ int px_param_text(int b, int t, int k, int v, char *buf)
             if (k == 0) { put_str(buf, HARM_TXT[harm_choice(v, HARM_INTERVALS)]); return 1; }
             if (k == 2) { put_str(buf, HARM_SCALE[harm_scale(v)]); return 1; }
             if (k == 3) { put_str(buf, HARM_KEY[harm_choice(v, 12)]); return 1; }
+            if (k == PX_HARM_GLIDE) {
+                if (!v) put_str(buf, "OFF");
+                else {
+                    put_int(buf, v * 5, 0);
+                    int i = 0;
+                    while (buf[i]) i++;
+                    put_str(buf + i, " MS");
+                }
+                return 1;
+            }
             if (k == 4) {
                 int voice = harm_choice(v, HARM_INTERVALS + 1);
                 put_str(buf, voice ? HARM_TXT[voice - 1] : "OFF");
@@ -754,8 +764,10 @@ int px_param_text(int b, int t, int k, int v, char *buf)
 /* ============================================================= presets ===== */
 void px_preset_set_type(px_preset_t *p, int blk, uint8_t type)
 {
-    if (blk == PX_B_PITCH && type == PX_PIT_HARMONY && p->type[blk] != type)
+    if (blk == PX_B_PITCH && type == PX_PIT_HARMONY && p->type[blk] != type) {
         p->p[blk][2] = p->p[blk][3] = p->p[blk][4] = 0;
+        *px_param_slot(p, blk, PX_HARM_GLIDE) = 0;
+    }
     p->type[blk] = type;
 }
 static void blk(px_preset_t *p, int b, int on, int type, int a, int c, int d, int e, int f)
@@ -982,6 +994,7 @@ static void harm_reset(px_engine *e)
     e->harm.sum = e->harm.lp = e->harm.period = e->harm.gain = 0.0f;
     e->harm.phase = e->harm.head = e->harm.filled = e->harm.hop = e->harm.misses = e->harm.note = 0;
     e->ps_off[0][0] = e->ps_off[0][1] = e->ps_off[1][0] = e->ps_off[1][1] = 0.0f;
+    e->harm_glide.remaining[0] = e->harm_glide.remaining[1] = 0;
 }
 
 static void rc_pitch(px_engine *e)
@@ -993,7 +1006,7 @@ static void rc_pitch(px_engine *e)
     int tracking = t == PX_PIT_HARMONY && harm_scale(q[2]);
     if (tracking != e->harm.tracking) harm_reset(e);
     e->harm.tracking = (uint8_t)tracking;
-    e->ps_nv = 0; e->ps_glide = 1.0f;
+    e->ps_nv = 0;
     switch (t) {
     case PX_PIT_OCTAVER:                               /* analog: flip-flop divider (-1, -2) + rectifier (+1) */
         bq_lowpass(&e->oct_lp, sr, 500.0f, 0.7f);
@@ -1019,6 +1032,7 @@ static void rc_pitch(px_engine *e)
     } break;
     case PX_PIT_HARMONY: {
         int second = harm_choice(q[4], HARM_INTERVALS + 1);
+        if (!second) e->harm.second_active = 0;
         e->ps_nv = 1 + (second != 0);
         e->ps_dry = 1.0f;
         e->ps_lvl[0] = f01(q[1]) * (second ? 0.55f : 1.1f);
@@ -2748,6 +2762,7 @@ static __attribute__((noinline)) void harm_update(px_engine *e, float period, co
         if (e->harm.misses == 3) e->harm.note = 0;
         return;
     }
+    const int previous = e->harm.note;
     e->harm.period = period * HARM_DEC;
     e->harm.misses = 0;
     float pitch = 69.0f + logf(e->sr / (e->harm.period * 440.0f)) * 17.31234f;
@@ -2758,11 +2773,28 @@ static __attribute__((noinline)) void harm_update(px_engine *e, float period, co
     int pc = (note + 12 - key) % 12, degree = 0;
     while (scale[degree + 1] <= pc) degree++;
     if (scale[degree + 1] - pc < pc - scale[degree]) degree++;
+    const int glide = e->cur.p[PX_B_GATE][PX_GLIDE_SLOT];
+    /* Preserve the last sounding harmony pitch across a detected input-note step,
+     * even if both scale notes use exactly the same interval. */
+    float correction = glide && previous && previous != note
+        ? expf((float)(previous - note) * 0.05776227f) : 1.0f;
     for (int v = 0; v < e->ps_nv; v++) {
         int target = degree + HARM_STEPS[v ? second : first] + 7;
         int shift = scale[target % 7] + (target / 7 - 1) * 12 - pc;
-        e->ps_inc[v] = (1.0f - expf((float)shift * 0.05776227f)) * (1.0f / HARM_SHIFT_WINDOW);
+        float inc = (1.0f - expf((float)shift * 0.05776227f)) * (1.0f / HARM_SHIFT_WINDOW);
+        if (!glide || !previous || (v == 1 && !e->harm.second_active)) {
+            e->ps_inc[v] = inc;
+            e->harm_glide.remaining[v] = 0;
+        } else if (previous != note || inc != e->harm_glide.target_inc[v]) {
+            float ratio = 1.0f - e->ps_inc[v] * HARM_SHIFT_WINDOW;
+            e->ps_inc[v] = (1.0f - ratio * correction) / HARM_SHIFT_WINDOW;
+            int frames = (int)(glide * 0.005f * e->sr + 0.5f);
+            e->harm_glide.remaining[v] = frames;
+            e->harm_glide.step[v] = (inc - e->ps_inc[v]) / frames;
+        }
+        e->harm_glide.target_inc[v] = inc;
     }
+    e->harm.second_active = second >= 0;
 }
 
 /* At a tap reset, offset its delay by less than one period to match the other tap's phase.
@@ -2776,6 +2808,10 @@ static inline float harm_align(float ref, float delay, float period)
 
 static float harm_voice(px_engine *e, int v, int w)
 {
+    if (e->harm_glide.remaining[v] > 0) {
+        if (--e->harm_glide.remaining[v]) e->ps_inc[v] += e->harm_glide.step[v];
+        else e->ps_inc[v] = e->harm_glide.target_inc[v];
+    }
     float a0 = e->ps_ph[v], inc = e->ps_inc[v], a = wrap1(a0 + inc);
     float b = a + 0.5f; if (b >= 1.0f) b -= 1.0f;
     float da = 3.0f + a * HARM_SHIFT_WINDOW, db = 3.0f + b * HARM_SHIFT_WINDOW;

@@ -82,6 +82,12 @@ level trim so that every model plays at -20 LUFS on that clip, then sends 68 `NA
 A1 models (the older "standard" / "lite" / "feather" WaveNets) and other architectures are refused: the pedal's CPU
 runs A2-Lite only.
 
+### Harmonizer glide (protocol 5)
+
+PIT HARMONIZER reports six controls in CAT_TYPE. TEXTS and SET use index 5 for GLIDE.
+STATE, PUT and slot frames keep the 110-byte preset layout. The fourth GT parameter byte stores GLIDE
+(0 = off, 1–100 = 5–500 ms). INFO continues to report five stored bytes per block.
+
 ### USB audio (protocol 4)
 
 `USB_AUDIO` reads and sets the pedal's USB AUDIO setting ([USB-AUDIO.md](USB-AUDIO.md)), the same one as the fourth

@@ -20,7 +20,7 @@
 #define ED_H0 0x7Du
 #define ED_H1 0x4Fu
 #define ED_H2 0x50u
-#define ED_PROTO 4u                             /* 4: v42, USB_AUDIO; 3: v38, cabinet IRs (IR_LIST .. IR_ERASE); 2: v37, NAM models */
+#define ED_PROTO 5u                             /* 5: logical PIT GLIDE, preset layout unchanged; 4: v42, USB_AUDIO; 3: v38, cabinet IRs (IR_LIST .. IR_ERASE); 2: v37, NAM models */
 #define ED_NAME_MAX 13u
 #define ED_P_SIZE 110u
 #if OP_UADEV
@@ -137,7 +137,7 @@ static void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, after the 
         break;
     }
     case ED_TEXTS: {
-        if (n < 3u || a[0] >= PX_NBLK || a[1] >= (uint32_t)px_ntypes(a[0]) || a[2] >= PX_NPAR) return;
+        if (n < 3u || a[0] >= PX_NBLK || a[1] >= (uint32_t)px_ntypes(a[0]) || a[2] >= (uint32_t)px_nparams(a[0], a[1])) return;
         char t[12];
         ed_b(a[0]); ed_b(a[1]); ed_b(a[2]);
         for (i = 0; i <= 100u; i++) {
@@ -153,9 +153,9 @@ static void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, after the 
         if (n < 4u || a[0] >= PX_NBLK) return;
         uint32_t b = a[0], v = a[3];
         if (a[1] == 0u) {
-            if (a[2] >= PX_NPAR) return;
-            PRESET.p[b][a[2]] = (uint8_t)(v > 100u ? 100u : v);
-            v = PRESET.p[b][a[2]];
+            if (a[2] >= PX_NPAR && a[2] >= (uint32_t)px_nparams(b, PRESET.type[b])) return;
+            if (v > 100u) v = 100u;
+            *px_param_slot(&PRESET, b, a[2]) = (uint8_t)v;
         } else if (a[1] == 1u) {
             PRESET.on[b] = (uint8_t)(v ? 1u : 0u);
             v = PRESET.on[b];

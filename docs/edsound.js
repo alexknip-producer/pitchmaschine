@@ -11,9 +11,14 @@ let dragging = null;
 
 // ---- live editing (also what a learned MIDI control calls) ----
 let pendingParam = null, sendingParam = false;
+// GLIDE is PIT's sixth control. Its value lives in the spare fourth GT byte on the wire.
+function paramRow(p, b, k) {
+  return k === 5 && typeOf(p, b).params[k]?.name === "GLIDE" ? [p.p[0], 3] : [p.p[b], k];
+}
 export function sendParam(b, k, v) {
   if (!app.ed || comparing()) return;
-  app.st.preset.p[b][k] = v;
+  const [row, slot] = paramRow(app.st.preset, b, k);
+  row[slot] = v;
   pendingParam = { b, k, v };
   if (!sendingParam) flushParam();
 }
@@ -229,7 +234,8 @@ function renderPage(fromPush) {
     box.dataset.sig = sig;
   }
   T.params.forEach((_, k) => {
-    const c = $(`p${k}`), v = p.p[b][k];
+    const [row, slot] = paramRow(p, b, k);
+    const c = $(`p${k}`), v = row[slot];
     if (c.type === "range") { if (!(fromPush && (c.dataset.held || (document.activeElement === c && pendingParam)))) c.value = v; }
     else if (c.tagName === "SELECT") { const o = optionOf(paramChoices(b, p.type[b], k, T.params[k]), v); c.value = o.value; }
     showVal(k);

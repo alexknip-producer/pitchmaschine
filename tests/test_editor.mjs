@@ -56,7 +56,7 @@ let s = sim(["--dump", flash1]);
 await s.ready;
 let ed = new Editor(s.access);
 const info = await ed.connect();
-ok(info && info.proto === 4 && info.version === "v39" && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
+ok(info && info.proto === 5 && info.version === "v39" && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
 ok(info && info.nblk === 12 && info.npar === 5 && info.nslot === 52 && info.nameMax === 13, "INFO: 12 blocks, 5 parameters, 52 slots, names of 13");
 const t0 = Date.now();
 const cat = await ed.catalog();
@@ -69,6 +69,11 @@ let st = await ed.state();
 ok(st.slot === 0 && !st.dirty && st.preset.name.length > 0, `STATE: slot 1 "${st.preset.name}", not changed`);
 
 // ---- 2. live editing ----
+const harmony = cat.blocks[2].types.findIndex((type) => type.name === "HARMONIZER");
+const glide = cat.blocks[2].types[harmony].params[5];
+ok(glide.name === "GLIDE" && glide.texts[0] === "OFF" && glide.texts[100] === "500 MS", "catalogue: harmony glide range");
+await ed.setType(2, harmony);
+ok(await ed.setParam(2, 5, 80) === 80 && (await ed.state()).preset.p[0][3] === 80, "SET: logical GLIDE survives STATE");
 const amp = 5;
 const v1 = await ed.setParam(amp, 0, 77);
 st = await ed.state();
